@@ -229,7 +229,7 @@ final class RecipeSubmitterTests: XCTestCase {
         let source = ComponentSource(
             tag: "sikarugir", kind: .wine, name: "Sikarugir Wine", publisher: "Sikarugir",
             homepage: "https://github.com/Sikarugir-App/Engines", license: "LGPL-2.1-or-later",
-            get: .init(githubRelease: .init(repository: "Sikarugir-App/Engines", asset: #"^WS12WineSikarugir([0-9][0-9._]*)\.tar\.xz$"#)),
+            watch: .init(githubRelease: .init(repository: "Sikarugir-App/Engines", asset: #"^WS12WineSikarugir([0-9][0-9._]*)\.tar\.xz$"#)),
             provides: .init(family: "sikarugir", arch: .x86_64), librariesFrom: "wine-staging"
         )
         let notes = SourceCheckNotes(file: "WS12WineSikarugir10.0_8.tar.xz", sha256: String(repeating: "a", count: 64),

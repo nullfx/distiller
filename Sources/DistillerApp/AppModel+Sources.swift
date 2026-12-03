@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import DistillerCommunity
@@ -47,14 +48,14 @@ final class MissingSourceSession: Identifiable {
         let donors = engine.components.installed()
             .filter { $0.manifest.kind == .wine && $0.manifest.composedFrom == nil && $0.manifest.id != missing.tag }
             .map(\.manifest.id)
-        libraryDonors = Array(Set(donors + WineSource.all.map(\.id))).sorted()
+        libraryDonors = Array(Set(donors + engine.componentSources.all.filter { $0.kind == .wine && !$0.versions.isEmpty }.map(\.tag))).sorted()
         if let known = missing.source {
             name = known.name
             publisher = known.publisher
             homepage = known.homepage
             license = known.license
-            repository = known.get.githubRelease.repository
-            assetPattern = known.get.githubRelease.asset
+            repository = known.watch.githubRelease?.repository ?? ""
+            assetPattern = known.watch.githubRelease?.asset ?? ""
             librariesFrom = known.librariesFrom
             summary = known.summary ?? ""
         }
@@ -75,7 +76,7 @@ final class MissingSourceSession: Identifiable {
             homepage: homepage.trimmingCharacters(in: .whitespaces).isEmpty
                 ? "https://github.com/\(trimmedRepository)" : homepage.trimmingCharacters(in: .whitespaces),
             license: license.trimmingCharacters(in: .whitespaces),
-            get: .init(githubRelease: .init(repository: trimmedRepository, asset: assetPattern)),
+            watch: .init(githubRelease: .init(repository: trimmedRepository, asset: assetPattern)),
             provides: .init(family: missing.tag, arch: .x86_64),
             librariesFrom: librariesFrom,
             containsD3DMetal: result?.containsD3DMetal == true ? true : nil
@@ -92,7 +93,7 @@ final class MissingSourceSession: Identifiable {
     func findFiles() {
         isFinding = true
         error = nil
-        let repository = source.get.githubRelease.repository
+        let repository = source.watch.githubRelease?.repository ?? ""
         Task {
             defer { isFinding = false }
             do {
@@ -138,7 +139,7 @@ final class MissingSourceSession: Identifiable {
     func submit() {
         guard let submitter, let result else { return }
         let notes = SourceCheckNotes(
-            file: result.file.name, sha256: result.file.sha256 ?? "", librariesFrom: result.librariesFrom,
+            file: result.version.fileName, sha256: result.version.sha256, librariesFrom: result.librariesFrom,
             librariesAdded: result.librariesAdded, containsD3DMetal: result.containsD3DMetal,
             exportsMacDriverFunctions: result.exportsMacDriverFunctions, recipe: recipeTitle
         )
@@ -183,6 +184,36 @@ extension AppModel {
             reload()
             guard installed else { return false }
         }
+        return true
+    }
+
+    /// Before installing a recipe, after any source is described: downloads and installs what it
+    /// needs that isn't on this Mac (Wine build, graphics layer, winetricks), from the versions
+    /// their sources list, checked against their SHA-256. A source labelled as including D3DMetal
+    /// is downloaded only after the player agrees. Throws with the reasons when something can't
+    /// be had; false if the player declined.
+    func prepareComponents(for recipe: Recipe) async throws -> Bool {
+        guard let engine else { return false }
+        let plan = engine.componentPlan(for: recipe)
+        guard plan.problems.isEmpty else {
+            throw DistillerError.setupFailed("\(recipe.game.title) can't be installed yet. " + plan.problems.joined(separator: " "))
+        }
+        guard !plan.downloads.isEmpty else { return true }
+        let labelled = plan.includesD3DMetal
+        if !labelled.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "\(labelled.map(\.name).joined(separator: " and ")) includes Apple's D3DMetal"
+            alert.informativeText = "\(recipe.game.title) uses it. Its publisher answers for distributing D3DMetal under Apple's terms; Distiller doesn't host or provide it. Download it from the publisher?"
+            alert.addButton(withTitle: "Download")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        }
+        let names = plan.downloads.compactMap { $0.download.map { "\($0.source.name) \($0.version.version)" } }
+        busyMessage = "Getting what \(recipe.game.title) needs: \(names.joined(separator: ", "))…"
+        try await EnvironmentSetup(engine: engine).installDownloads(of: plan) { message in
+            Task { @MainActor in self.busyMessage = message }
+        }
+        reload()
         return true
     }
 }
