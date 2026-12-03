@@ -28,6 +28,7 @@ struct Distiller: AsyncParsableCommand {
             LogsCommand.self,
             PerformanceCommand.self,
             SourcesCommand.self,
+            ReviewCommand.self,
             AppCommand.self,
         ]
     )

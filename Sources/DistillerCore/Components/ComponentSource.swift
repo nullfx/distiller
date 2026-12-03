@@ -306,6 +306,11 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
 
     // MARK: YAML
 
+    /// Reads a source without checking it (`problems` says what's wrong).
+    public static func decodeUnchecked(yaml: String) throws -> ComponentSource {
+        try YAMLDecoder().decode(ComponentSource.self, from: yaml)
+    }
+
     public static func decode(yaml: String) throws -> ComponentSource {
         let source = try YAMLDecoder().decode(ComponentSource.self, from: yaml)
         let problems = source.problems
