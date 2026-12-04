@@ -262,6 +262,7 @@ final class AppModel {
             return
         }
         guard await resolveMissingComponents(for: recipe) else { return }
+        guard try await prepareComponents(for: recipe) else { return }
         guard let supplied = await askForUserItems(recipe) else { return }
         // Files downloaded from publishers' pages are cloned into the bottle; remove the
         // temporary copies however the install ends.

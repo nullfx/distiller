@@ -95,7 +95,7 @@ struct AddSourceView: View {
     @ViewBuilder private var resultSection: some View {
         if let result = session.result {
             Section("Installed \(result.component.manifest.displayName)") {
-                Label("Downloaded \(result.file.name) and matched GitHub's checksum", systemImage: "checkmark.seal")
+                Label("Downloaded \(result.version.fileName) and matched GitHub's checksum", systemImage: "checkmark.seal")
                 if let from = result.librariesFrom {
                     Label("Added \(result.librariesAdded) libraries from \(from); every library it loads is there", systemImage: "checkmark.circle")
                 } else {

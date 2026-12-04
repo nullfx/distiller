@@ -35,7 +35,7 @@ final class ComponentSourceTests: XCTestCase {
 
     let sourceYAML = #"""
     schema: 1
-    tag: sikarugir
+    tag: my-engine
     kind: wine
     name: Sikarugir Wine
     publisher: Sikarugir
@@ -46,7 +46,7 @@ final class ComponentSourceTests: XCTestCase {
         repository: Sikarugir-App/Engines
         asset: '^WS12WineSikarugir([0-9][0-9._]*)\.tar\.xz$'
     provides:
-      family: sikarugir
+      family: my-engine
       arch: x86_64
     libraries_from: wine-staging
     """#
@@ -63,10 +63,12 @@ final class ComponentSourceTests: XCTestCase {
 
     func testReadsAndChecksASource() throws {
         let source = try ComponentSource.decode(yaml: sourceYAML)
-        XCTAssertEqual(source.tag, "sikarugir")
-        XCTAssertEqual(source.family, "sikarugir")
+        XCTAssertEqual(source.tag, "my-engine")
+        XCTAssertEqual(source.family, "my-engine")
+        XCTAssertEqual(source.schema, 2, "Schema 1 files (get) are read as schema 2 (watch)")
+        XCTAssertTrue(source.versions.isEmpty)
         XCTAssertEqual(source.librariesFrom, "wine-staging")
-        XCTAssertEqual(source.repositoryPath, "components/wine/sikarugir.yaml")
+        XCTAssertEqual(source.repositoryPath, "components/wine/my-engine.yaml")
         XCTAssertEqual(source.version(of: "WS12WineSikarugir10.0_8.tar.xz"), "10.0_8")
         XCTAssertNil(source.version(of: "Template-1.0.27.tar.xz"))
         XCTAssertEqual(try ComponentSource.decode(yaml: source.encoded()), source, "Round trip")
@@ -80,12 +82,23 @@ final class ComponentSourceTests: XCTestCase {
         XCTAssertFalse(problems { $0.tag = "Sikarugir Wine" }.isEmpty)
         XCTAssertFalse(problems { $0.homepage = "http://example.com" }.isEmpty)
         XCTAssertFalse(problems { $0.license = "" }.isEmpty)
-        XCTAssertFalse(problems { $0.get.githubRelease.repository = "https://github.com/x/y" }.isEmpty)
-        XCTAssertFalse(problems { $0.get.githubRelease.asset = #"^engine\.tar\.xz$"# }.isEmpty, "No version group")
-        XCTAssertFalse(problems { $0.get.githubRelease.asset = "(" }.isEmpty)
-        XCTAssertFalse(problems { $0.librariesFrom = "sikarugir" }.isEmpty)
+        XCTAssertFalse(problems { $0.watch.githubRelease?.repository = "https://github.com/x/y" }.isEmpty)
+        XCTAssertFalse(problems { $0.watch.githubRelease?.asset = #"^engine\.tar\.xz$"# }.isEmpty, "No version group")
+        XCTAssertFalse(problems { $0.watch.githubRelease?.asset = "(" }.isEmpty)
+        XCTAssertFalse(problems { $0.watch.homebrew = .init(cask: "wine-stable") }.isEmpty, "One place to watch")
+        XCTAssertFalse(problems { $0.watch = .init() }.isEmpty)
+        let listed = ComponentSource.Version(version: "10.0_8", url: "https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir10.0_8.tar.xz",
+                                             sha256: String(repeating: "a", count: 64))
+        XCTAssertTrue(problems { $0.versions = [listed] }.isEmpty)
+        XCTAssertFalse(problems { $0.versions = [listed, listed] }.isEmpty, "Listed twice")
+        XCTAssertFalse(problems { var bad = listed; bad.sha256 = "abc"; $0.versions = [bad] }.isEmpty)
+        XCTAssertFalse(problems { var bad = listed; bad.url = "https://example.com/WS12WineSikarugir10.0_8.tar.xz"; $0.versions = [bad] }.isEmpty,
+                       "Only from the watched repository")
+        XCTAssertFalse(problems { var bad = listed; bad.url = "http://github.com/Sikarugir-App/Engines/releases/download/v1.0/x"; $0.versions = [bad] }.isEmpty)
+        XCTAssertFalse(problems { $0.recommended = true; $0.kind = .graphics; $0.provides = .init(backend: .dxvk) }.isEmpty)
+        XCTAssertFalse(problems { $0.librariesFrom = "my-engine" }.isEmpty)
         XCTAssertFalse(problems { $0.kind = .graphics }.isEmpty, "A graphics layer names its backend")
-        XCTAssertThrowsError(try ComponentSource.decode(yaml: sourceYAML.replacingOccurrences(of: "tag: sikarugir", with: "tag: A")))
+        XCTAssertThrowsError(try ComponentSource.decode(yaml: sourceYAML.replacingOccurrences(of: "tag: my-engine", with: "tag: A")))
     }
 
     func testMakesAPatternFromAFileName() throws {
@@ -98,42 +111,78 @@ final class ComponentSourceTests: XCTestCase {
         for (file, pattern, version) in cases {
             XCTAssertEqual(ComponentSource.pattern(forFileName: file), pattern, file)
             var source = try ComponentSource.decode(yaml: sourceYAML)
-            source.get.githubRelease.asset = ComponentSource.pattern(forFileName: file)
+            source.watch.githubRelease?.asset = ComponentSource.pattern(forFileName: file)
             XCTAssertEqual(source.version(of: file), version, file)
             XCTAssertTrue(source.problems.isEmpty, file)
         }
         // A newer file matches the same pattern; a different file doesn't.
         var source = try ComponentSource.decode(yaml: sourceYAML)
-        source.get.githubRelease.asset = ComponentSource.pattern(forFileName: "WS12WineSikarugir10.0_8.tar.xz")
+        source.watch.githubRelease?.asset = ComponentSource.pattern(forFileName: "WS12WineSikarugir10.0_8.tar.xz")
         XCTAssertEqual(source.version(of: "WS12WineSikarugir11.0_1.tar.xz"), "11.0_1")
         XCTAssertNil(source.version(of: "WS11WineSikarugir11.0_1.tar.xz"))
     }
 
-    func testDistillersOwnSourcesAreBuiltIn() {
-        let tags = ComponentSources.builtIn.map(\.tag)
-        XCTAssertEqual(tags, ["wine-staging", "wine-devel", "dxmt", "dxvk-macos"])
-        XCTAssertTrue(ComponentSources.builtIn.allSatisfy { $0.problems.isEmpty }, "\(ComponentSources.builtIn.map(\.problems))")
-        XCTAssertEqual(ComponentSources(local: []).wineSource(family: "winehq")?.tag, "wine-staging")
+    func testThePublishedSourcesAreBuiltIn() throws {
+        // BuiltInComponents.swift, generated from distiller-recipes' components/: every source reads.
+        let builtIn = try ComponentCatalogue.decode(Data(ComponentCatalogue.builtInJSON.utf8))
+        XCTAssertEqual(builtIn.components.count, ComponentSources.builtIn.count, "No source dropped as invalid")
+        let tags = Set(ComponentSources.builtIn.map(\.tag))
+        XCTAssertTrue(tags.isSuperset(of: ["wine-staging", "wine-devel", "wine-stable", "sikarugir", "crossover-sikarugir",
+                                           "dxmt", "dxvk-macos", "winetricks"]), "\(tags)")
+        let sources = ComponentSources()
+        XCTAssertEqual(sources.wineSource(family: "winehq")?.tag, "wine-staging", "The recommended source")
+        XCTAssertEqual(sources.wineSource(family: "crossover")?.tag, "crossover-sikarugir")
+        XCTAssertEqual(sources.wineSource(family: "sikarugir")?.tag, "sikarugir")
+        XCTAssertEqual(sources.graphicsSource(.dxvk)?.tag, "dxvk-macos")
+        XCTAssertEqual(sources.winetricks?.tag, "winetricks")
+        for source in ComponentSources.builtIn {
+            XCTAssertFalse(source.versions.isEmpty, "\(source.tag) lists a version to download")
+            XCTAssertNotNil(EnvironmentSetup.versionToInstall(of: source), source.tag)
+        }
+        // A version with a problem is never chosen by itself.
+        let sikarugir = try XCTUnwrap(sources.source(tag: "sikarugir"))
+        XCTAssertNotNil(sikarugir.listedVersion("11.0_1")?.problem)
+        XCTAssertEqual(EnvironmentSetup.versionToInstall(of: sikarugir)?.version, "10.0_8", "11.0 and 11.0_1 have problems")
+        XCTAssertEqual(EnvironmentSetup.versionToInstall(of: sikarugir, minimum: "11.1")?.version, nil)
+    }
+
+    func testADownloadedCatalogueReplacesTheBuiltInOne() throws {
+        XCTAssertEqual(engine.publishedSources.map(\.tag), ComponentSources.builtIn.map(\.tag))
+        var source = try ComponentSource.decode(yaml: sourceYAML)
+        source.versions = [.init(version: "2.0", url: "https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir2.0.tar.xz",
+                                 sha256: String(repeating: "b", count: 64))]
+        var broken = source
+        broken.tag = "Not A Tag"
+        let catalogue = ComponentCatalogue(components: [source, broken])
+        let saved = try engine.saveCatalogue(JSONEncoder().encode(catalogue))
+        XCTAssertEqual(saved.components.map(\.tag), ["my-engine"], "Invalid sources are left out")
+        XCTAssertEqual(engine.publishedSources.map(\.tag), ["my-engine"])
+        XCTAssertThrowsError(try engine.saveSource(source), "A published tag can't be replaced locally")
+        XCTAssertThrowsError(try engine.saveCatalogue(Data(#"{"schema":3,"components":[]}"#.utf8)), "A newer format needs a newer Distiller")
+        XCTAssertEqual(engine.publishedSources.map(\.tag), ["my-engine"], "The last good catalogue stays")
     }
 
     func testFindsWhatARecipeIsMissing() throws {
         let recipe = Recipe(id: "steam", game: GameInfo(title: "Steam", slug: "steam"),
-                            stack: StackSpec(runner: RunnerRequirement(family: "sikarugir"), graphics: .wined3d),
+                            stack: StackSpec(runner: RunnerRequirement(family: "my-engine"), graphics: .wined3d),
                             launch: LaunchSpec(exe: SteamLibrary.clientPath))
-        XCTAssertEqual(engine.missingComponents(for: recipe).map(\.tag), ["sikarugir"])
+        XCTAssertEqual(engine.missingComponents(for: recipe).map(\.tag), ["my-engine"])
         XCTAssertNil(engine.missingComponents(for: recipe).first?.source, "Nothing known yet")
 
         let source = try ComponentSource.decode(yaml: sourceYAML)
         try engine.saveSource(source)
         XCTAssertEqual(engine.missingComponents(for: recipe).first?.source, source, "The player's source can install it")
-        XCTAssertThrowsError(try engine.saveSource(ComponentSources.builtIn[0]), "Distiller's own sources can't be replaced")
+        XCTAssertThrowsError(try engine.saveSource(ComponentSources.builtIn[0]), "Published sources can't be replaced")
 
-        // Distiller's own families are installed by the setup assistant, not this flow.
+        // Families whose published source lists versions are downloaded, not described.
         var winehq = recipe
         winehq.stack.runner.family = "winehq"
         XCTAssertTrue(engine.missingComponents(for: winehq).isEmpty)
 
-        try addWine(id: "sikarugir", version: "10.0_8", family: "sikarugir")
+        var sikarugir = recipe
+        sikarugir.stack.runner.family = "sikarugir"
+        XCTAssertTrue(engine.missingComponents(for: sikarugir).isEmpty)
+        try addWine(id: "my-engine", version: "10.0_8", family: "my-engine")
         XCTAssertTrue(engine.missingComponents(for: recipe).isEmpty, "Installed")
     }
 
@@ -240,9 +289,9 @@ final class ComponentSourceTests: XCTestCase {
         let newest = try await setup.newestFile(for: source)
         XCTAssertEqual(newest.name, "WS12WineSikarugir10.0_8.tar.xz", "Newest by version, not listing order")
         let result = try await setup.install(source)
-        XCTAssertEqual(result.component.manifest.id, "sikarugir")
+        XCTAssertEqual(result.component.manifest.id, "my-engine")
         XCTAssertEqual(result.component.manifest.version, "10.0_8")
-        XCTAssertEqual(result.component.manifest.family, "sikarugir")
+        XCTAssertEqual(result.component.manifest.family, "my-engine")
         XCTAssertEqual(result.component.manifest.librariesFrom, "wine-staging@11.21")
         XCTAssertEqual(result.component.manifest.libraryPaths, ["lib/wine/x86_64-unix"])
         XCTAssertEqual(result.librariesAdded, 4, "The libraries, the link and MoltenVK")
@@ -261,9 +310,9 @@ final class ComponentSourceTests: XCTestCase {
 
         // Builds installed before the manifest was copied are repaired, with the builds composed from them.
         try FileManager.default.removeItem(at: manifest)
-        XCTAssertEqual(try setup.repairLibraries(tag: "sikarugir"), ["sikarugir@10.0_8"])
+        XCTAssertEqual(try setup.repairLibraries(tag: "my-engine"), ["my-engine@10.0_8"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: manifest.path))
-        XCTAssertEqual(try setup.repairLibraries(tag: "sikarugir"), [], "Nothing more to add")
+        XCTAssertEqual(try setup.repairLibraries(tag: "my-engine"), [], "Nothing more to add")
         XCTAssertFalse(result.containsD3DMetal)
         let unix = result.component.directory.appendingPathComponent("lib/wine/x86_64-unix")
         XCTAssertTrue(FileManager.default.fileExists(atPath: unix.appendingPathComponent("libglib-2.0.0.dylib").path))
@@ -325,7 +374,7 @@ final class ComponentSourceTests: XCTestCase {
         } catch {
             XCTAssertTrue(error.localizedDescription.contains("libgstreamer-1.0.0.dylib"), error.localizedDescription)
         }
-        XCTAssertTrue(engine.components.installed().filter { $0.manifest.id == "sikarugir" }.isEmpty, "Removed again")
+        XCTAssertTrue(engine.components.installed().filter { $0.manifest.id == "my-engine" }.isEmpty, "Removed again")
 
         try serve(archive, named: "WS12WineSikarugir10.0_8.tar.xz", checksum: false)
         do {
@@ -340,7 +389,7 @@ final class ComponentSourceTests: XCTestCase {
 
     func steamRecipe() -> Recipe {
         Recipe(id: "steam", game: GameInfo(title: "Steam", slug: "steam"),
-               stack: StackSpec(runner: RunnerRequirement(family: "sikarugir"), graphics: .wined3d),
+               stack: StackSpec(runner: RunnerRequirement(family: "my-engine"), graphics: .wined3d),
                launch: LaunchSpec(exe: SteamLibrary.clientPath))
     }
 
@@ -381,15 +430,15 @@ final class ComponentSourceTests: XCTestCase {
 
     func serve(_ archive: Data, named name: String, checksum: Bool = true, olderVersion: Bool = false) throws {
         let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
-        var assets = [#"{"name":"\#(name)","browser_download_url":"https://example.com/dl/\#(name)","size":\#(archive.count)\#(checksum ? #","digest":"sha256:\#(digest)""# : "")}"#]
+        var assets = [#"{"name":"\#(name)","browser_download_url":"https://github.com/Sikarugir-App/Engines/releases/download/v1.0/\#(name)","size":\#(archive.count)\#(checksum ? #","digest":"sha256:\#(digest)""# : "")}"#]
         if olderVersion {
             // Listed first, but older; and a file that doesn't match the pattern.
-            assets.insert(#"{"name":"WS12WineSikarugir10.0_7.tar.xz","browser_download_url":"https://example.com/dl/old.tar.xz","size":1,"digest":"sha256:00"}"#, at: 0)
-            assets.append(#"{"name":"Template-1.0.27.tar.xz","browser_download_url":"https://example.com/dl/t.tar.xz","size":1}"#)
+            assets.insert(#"{"name":"WS12WineSikarugir10.0_7.tar.xz","browser_download_url":"https://github.com/Sikarugir-App/Engines/releases/download/v1.0/old.tar.xz","size":1,"digest":"sha256:00"}"#, at: 0)
+            assets.append(#"{"name":"Template-1.0.27.tar.xz","browser_download_url":"https://github.com/Sikarugir-App/Engines/releases/download/v1.0/t.tar.xz","size":1}"#)
         }
         FakeSourceServer.responses["/repos/Sikarugir-App/Engines/releases"] =
             Data(#"[{"tag_name":"v1.0","draft":false,"prerelease":false,"assets":[\#(assets.joined(separator: ","))]}]"#.utf8)
-        FakeSourceServer.responses["/dl/\(name)"] = archive
+        FakeSourceServer.responses["/Sikarugir-App/Engines/releases/download/v1.0/\(name)"] = archive
     }
 
     /// A minimal 64-bit Mach-O whose load commands load `libraries` and search `rpaths`.

@@ -49,6 +49,8 @@ public final class ComponentStore: @unchecked Sendable {
         guard manifest.kind == .wine else { return false }
         if requirement.family != "any", manifest.family != requirement.family { return false }
         if let minimum = requirement.minVersion, VersionNumber(manifest.version) < VersionNumber(minimum) { return false }
+        if let source = requirement.source, manifest.id != source { return false }
+        if let version = requirement.version, manifest.version != version { return false }
         if let arch = requirement.arch, manifest.arch != arch, manifest.arch != .universal { return false }
         return true
     }
