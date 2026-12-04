@@ -45,18 +45,16 @@ struct ReportFields: View {
     }
 }
 
-/// Zero to five stars, between "Unplayable" and "Excellent": click a star to rate; click the only
-/// lit star again, or "Unplayable", for 0 (no stars lit).
+/// Zero to five stars, between "Unplayable" (0) and "Excellent" (5). Both ends are buttons, with
+/// their number beneath, so it's clear 0 is a choice: "Unplayable" clears every star,
+/// "Excellent" lights all five. Clicking a star rates; clicking the only lit star again goes
+/// back to 0.
 struct StarRatingPicker: View {
     @Binding var stars: Int
 
     var body: some View {
-        HStack(spacing: 6) {
-            Button("Unplayable") { stars = 0 }
-                .buttonStyle(.plain)
-                .font(.caption)
-                .foregroundStyle(stars == 0 ? Color.primary : Color.secondary)
-                .help("0 stars")
+        HStack(alignment: .center, spacing: 8) {
+            end("Unplayable", value: 0)
             HStack(spacing: 4) {
                 ForEach(1...5, id: \.self) { value in
                     Button {
@@ -79,8 +77,25 @@ struct StarRatingPicker: View {
                 @unknown default: break
                 }
             }
-            Text("Excellent").font(.caption).foregroundStyle(.secondary)
+            end("Excellent", value: 5)
         }
+    }
+
+    /// An end of the scale: its word with its number centred beneath, choosing that rating.
+    private func end(_ title: String, value: Int) -> some View {
+        Button {
+            stars = value
+        } label: {
+            VStack(spacing: 0) {
+                Text(title).font(.caption)
+                Text("\(value)").font(.caption2).monospacedDigit()
+            }
+            .foregroundStyle(stars == value ? Color.primary : Color.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(value == 0 ? "0 stars: clears every star" : "5 stars")
+        .accessibilityLabel("\(title), \(value) stars")
     }
 }
 
