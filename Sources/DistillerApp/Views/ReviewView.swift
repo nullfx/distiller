@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import DistillerCommunity
 import DistillerCore
@@ -27,14 +28,29 @@ private struct ReviewSplitView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(session.pullRequests, selection: $session.selectedNumber) { pull in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("#\(pull.number) \(pull.title)").lineLimit(2)
-                    Text(pull.user.login + (pull.isFromFork(upstream: session.repositoryName) ? " · from a fork" : "")
-                         + (pull.draft == true ? " · draft" : ""))
-                        .font(.caption).foregroundStyle(.secondary)
+            List(selection: $session.selectedNumber) {
+                ForEach(session.pullRequests) { pull in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("#\(pull.number) \(pull.title)").lineLimit(2)
+                        Text(pull.user.login + (pull.isFromFork(upstream: session.repositoryName) ? " · from a fork" : "")
+                             + (pull.draft == true ? " · draft" : ""))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .tag(pull.number)
                 }
-                .tag(pull.number)
+                if !session.finishedReviews.isEmpty {
+                    Section("Merged or closed") {
+                        ForEach(session.finishedReviews, id: \.self) { number in
+                            HStack {
+                                Text("#\(number)")
+                                Spacer()
+                                Button("Remove") { session.removeFinished(number) }
+                                    .help("Remove what this review installed (its builds, bottles and games)")
+                            }
+                            .selectionDisabled()
+                        }
+                    }
+                }
             }
             .overlay {
                 if session.pullRequests.isEmpty, !session.isLoading {
@@ -57,6 +73,10 @@ private struct ReviewSplitView: View {
             }
         }
         .navigationTitle("Review Pull Requests")
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            // Pull requests merged or closed on GitHub meanwhile go from the list.
+            session.refreshIfStale()
+        }
     }
 }
 
@@ -212,15 +232,24 @@ private struct ReviewPostSection: View {
                 Button("Done Reviewing") { session.doneReviewing() }
                     .help("Stop and remove everything this review installed")
                 Spacer()
-                Button("Request Changes") { session.submit(.requestChanges) }
-                Button("Approve") { session.submit(.approve) }
-                    .buttonStyle(.borderedProminent)
+                if session.isOwnPullRequest {
+                    Button("Comment") { session.submit(.comment) }
+                        .help("Post what you tested as a comment")
+                } else {
+                    Button("Request Changes") { session.submit(.requestChanges) }
+                    Button("Approve") { session.submit(.approve) }
+                        .buttonStyle(.borderedProminent)
+                }
             }
             .disabled(session.isWorking || session.isChecking)
         } header: {
             Text("Your review")
         } footer: {
-            Text("Posted on GitHub as you, for the commit you tested; add your own notes. Approving doesn't merge: merge on GitHub once its checks pass.")
+            if session.isOwnPullRequest {
+                Text("This is your own pull request: GitHub doesn't let you approve it or ask for changes. Post what you tested as a comment, and merge it on GitHub once its checks pass.")
+            } else {
+                Text("Posted on GitHub as you, for the commit you tested; add your own notes. Approving doesn't merge: merge on GitHub once its checks pass.")
+            }
         }
     }
 }

@@ -31,6 +31,10 @@ final class ReviewSession {
     private(set) var runningGames: Set<String> = []
     /// The review's text, filled in from the checks; the reviewer edits it before posting.
     var reviewText = ""
+    /// Workspaces of pull requests that are no longer open (merged or closed).
+    private(set) var finishedReviews: [Int] = []
+    /// The signed-in reviewer's login.
+    private(set) var login: String?
     private(set) var isLoading = false
     private(set) var isWorking = false
     private(set) var message: String?
@@ -45,14 +49,46 @@ final class ReviewSession {
     var repositoryName: String { reviewer.repository.fullName }
     var selected: ReviewPullRequest? { pullRequests.first { $0.number == selectedNumber } }
 
+    /// The reviewer opened this pull request themselves: GitHub doesn't let them approve it or
+    /// ask for changes, only merge it.
+    var isOwnPullRequest: Bool { changes.map { $0.pullRequest.user.login == login } ?? false }
+
+    /// Removes the workspace of a pull request that's no longer open.
+    func removeFinished(_ number: Int) {
+        do {
+            try ReviewWorkspace.remove(pullRequest: number, main: main)
+            finishedReviews.removeAll { $0 == number }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private var lastRefresh = Date.distantPast
+
+    /// Refreshes when the window comes forward, at most once a minute (each refresh asks GitHub
+    /// for every pull request's files).
+    func refreshIfStale() {
+        guard !isLoading, Date().timeIntervalSince(lastRefresh) > 60 else { return }
+        refresh()
+    }
+
     func refresh() {
+        lastRefresh = Date()
         isLoading = true
         error = nil
         Task {
             defer { isLoading = false }
             do {
+                if login == nil { login = try? await reviewer.login() }
                 pullRequests = try await reviewer.pullRequests()
+                let open = Set(pullRequests.map(\.number))
+                if let selected = selectedNumber, !open.contains(selected) {
+                    // Merged or closed since: its details are out of date.
+                    workspace = nil
+                    selectedNumber = nil
+                }
                 if selectedNumber == nil { selectedNumber = pullRequests.first?.number }
+                finishedReviews = Array(Set(ReviewWorkspace.existing(main: main).map(\.pullRequest)).subtracting(open)).sorted()
             } catch {
                 self.error = error.localizedDescription
             }
@@ -181,9 +217,12 @@ final class ReviewSession {
             defer { isWorking = false }
             do {
                 try await reviewer.submit(verdict, on: changes.pullRequest.number, testedCommit: changes.commit, body: reviewText)
-                message = verdict == .approve
-                    ? "Approved #\(changes.pullRequest.number). Merge it on GitHub when it's ready."
-                    : "Asked for changes on #\(changes.pullRequest.number)."
+                switch verdict {
+                case .approve: message = "Approved #\(changes.pullRequest.number). Merge it on GitHub when it's ready."
+                case .requestChanges: message = "Asked for changes on #\(changes.pullRequest.number)."
+                case .comment: message = "Posted what you tested on #\(changes.pullRequest.number)."
+                }
+                refresh()
             } catch {
                 self.error = error.localizedDescription
             }

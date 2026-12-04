@@ -124,6 +124,11 @@ public final class PullRequestReviewer: @unchecked Sendable {
         try await api.repository(repository.fullName)?.canPush == true
     }
 
+    /// The signed-in account's login (GitHub doesn't let anyone approve their own pull request).
+    public func login() async throws -> String {
+        try await api.currentUser().login
+    }
+
     /// Open pull requests that change sources or recipes (drafts last).
     public func pullRequests() async throws -> [ReviewPullRequest] {
         let all = try await api.openPullRequests(repository.fullName)
