@@ -103,7 +103,7 @@ public final class CommunityClient: @unchecked Sendable {
     }
 
     /// The web form's options for each rating, as in `.github/ISSUE_TEMPLATE/report.yml`.
-    public static let starOptions = [0: "0 - unplayable", 1: "1 - very poor", 2: "2 - poor", 3: "3 - playable", 4: "4 - good", 5: "5 - excellent"]
+    public static let starOptions = [0: "0 - unplayable", 1: "1", 2: "2", 3: "3", 4: "4", 5: "5 - excellent"]
 
     /// A link to the repository's report issue form with everything filled in, for players
     /// not signed in to GitHub (not measured: the form can't carry the frame rates).

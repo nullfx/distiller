@@ -81,7 +81,7 @@ final class CommunityTests: XCTestCase {
         let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         XCTAssertEqual(components.path, "/someone/distiller-recipes/issues/new")
         XCTAssertEqual(items["template"], "report.yml")
-        XCTAssertEqual(items["stars"], "4 - good", "As the form's options say")
+        XCTAssertEqual(items["stars"], "4", "As the form's options say")
         XCTAssertEqual(items["crashed"], "No")
         XCTAssertNil(items["fps_avg"], "The form isn't measured")
         XCTAssertEqual(items["gpu_cores"], "18")
