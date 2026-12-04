@@ -278,9 +278,13 @@ details.build-source > summary { cursor: pointer; color: var(--copper); font-wei
 .tour-item.flip .tour-text { order: 2; }
 .tour-text h2 { margin: 0 0 12px; }
 .tour-text p { margin: 0 0 12px; }
-.tour-shots { display: grid; gap: 12px; min-width: 0; }
-.shot { margin: 0; }
-.shot img { display: block; width: 100%; height: auto; }
+/* The picture always takes the wider column, whichever side it's on. */
+.tour-item.flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+/* Every screenshot is shown at the same width, whatever its size (main windows and dialogs
+   alike), with the same shadow; the files are trimmed to the window, without one of their own. */
+.tour-shots { display: grid; gap: 20px; min-width: 0; justify-items: center; }
+.shot { margin: 0; width: 100%; max-width: 560px; }
+.shot img { display: block; width: 100%; height: auto; filter: drop-shadow(0 6px 18px rgb(0 0 0 / 0.16)) drop-shadow(0 0 1px rgb(0 0 0 / 0.25)); }
 .shot figcaption { font-size: 0.85rem; color: var(--text-muted); text-align: center; margin-top: 4px; }
 /* A tall picture (two stacked, or one about as tall as it's wide): the text sits by its top,
    rather than halfway down, and stays in view while the picture scrolls past. */
@@ -294,6 +298,7 @@ details.build-source > summary { cursor: pointer; color: var(--copper); font-wei
 .tour-end h2 { margin: 0 0 8px; }
 @media (max-width: 820px) {
   .tour-item { grid-template-columns: minmax(0, 1fr); padding: 36px 0; }
+  .tour-item.flip { grid-template-columns: minmax(0, 1fr); }
   .tour-item.flip .tour-text { order: 0; }
   .tour-item.tall .tour-text,
   .tour-item:has(.tour-shots > .shot + .shot) .tour-text { position: static; padding-top: 0; }
