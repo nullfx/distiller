@@ -59,6 +59,9 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
     /// Other setups being tried for the game (another Wine, another graphics layer), each in a
     /// bottle of its own unless it only changes the graphics layer (`DistillerEngine+Trials`).
     public var trials: [GameTrial]?
+    /// When Distiller asked to share the game with the community (after its first session), so
+    /// it asks once.
+    public var shareAskedAt: Date?
 
     public struct Rebuild: Codable, Equatable, Sendable, Hashable {
         public var previousBottleID: String
@@ -90,6 +93,7 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, recipe, overrides, authored, submission, rebuild, trials
+        case shareAskedAt = "share_asked_at"
         case launchedBy = "launched_by"
         case launcherOptions = "launcher_options"
         case legacySteam = "steam"
@@ -313,5 +317,15 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
         self.hasIcon = hasIcon
         self.captures = captures
         self.sharedCaptures = sharedCaptures
+    }
+}
+
+extension Game {
+    /// What sharing the game means: submitting the player's own recipe, or reporting how a
+    /// community recipe ran.
+    public enum ShareKind: Sendable { case submitRecipe, report }
+
+    public var shareKind: ShareKind {
+        isAuthored && submission == nil ? .submitRecipe : .report
     }
 }

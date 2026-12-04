@@ -212,10 +212,14 @@ struct PerformanceSettingsSection: View {
                 get: { model.recordPerformanceAlways },
                 set: { model.setRecordPerformanceAlways($0) }
             ))
+            Toggle("Ask to share a game after its first session", isOn: Binding(
+                get: { model.askToShare },
+                set: { model.setAskToShare($0) }
+            ))
         } header: {
             Text("Performance")
         } footer: {
-            Text("Recording uses Apple's Metal performance HUD, kept invisible, to time every frame; it only turns on when a game starts. Off: a game starts that way only when you choose Record Performance… for it. On: you can start recording any time while playing. Recordings stay on this Mac.")
+            Text("Recording uses Apple's Metal performance HUD, kept invisible, to time every frame; it only turns on when a game starts. Off: a game starts that way only when you choose Record Performance… for it. On: you can start recording any time while playing. Recordings stay on this Mac. Sharing: Distiller asks once per game, after its first session longer than two minutes; you can always share from the game's right-click menu.")
         }
     }
 }

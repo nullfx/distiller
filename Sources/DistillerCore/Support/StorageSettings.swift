@@ -38,6 +38,9 @@ public struct StorageSettings: Codable, Equatable, Sendable {
     /// Start every game ready to record performance (the Metal HUD's frame log, invisible).
     /// Absent means off: games start that way only when the player records.
     public var recordPerformanceAlways: Bool?
+    /// Whether Distiller asks, after a game's first session, to share it with the community
+    /// (absent = yes).
+    public var askToShare: Bool?
     /// The ⌘ keys act as Ctrl in Windows programs, so ⌘C and ⌘V copy and paste. Absent means on.
     public var commandAsCtrl: Bool?
     /// The Option keys act as Alt in Windows programs (instead of typing special characters).
@@ -56,6 +59,7 @@ public struct StorageSettings: Codable, Equatable, Sendable {
         case lastComponentCheck = "last_component_check"
         case restorePointDays = "restore_point_days"
         case recordPerformanceAlways = "record_performance_always"
+        case askToShare = "ask_to_share"
         case commandAsCtrl = "command_as_ctrl"
         case optionAsAlt = "option_as_alt"
     }
@@ -76,6 +80,7 @@ public struct StorageSettings: Codable, Equatable, Sendable {
     public var effectiveComponentUpdates: ComponentUpdateMode { componentUpdates ?? .ask }
     public var effectiveRestorePointDays: Int { restorePointDays ?? RestorePointRetention.defaultDays }
     public var isRecordingPerformanceAlways: Bool { recordPerformanceAlways ?? false }
+    public var isAskingToShare: Bool { askToShare ?? true }
     public var isCommandCtrl: Bool { commandAsCtrl ?? true }
     public var isOptionAlt: Bool { optionAsAlt ?? false }
 

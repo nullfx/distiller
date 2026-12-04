@@ -172,7 +172,7 @@ extension AppModel {
         updated.secondsPlayed += seconds
         try? engine.library.upsert(updated)
         reload()
-        if seconds > 120 { gameToReport = updated }
+        askToShareAfterSession(updated, seconds: seconds)
     }
 
     /// Shows a notice over the library for a few seconds (longer for longer notices).
