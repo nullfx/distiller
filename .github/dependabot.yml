@@ -1,0 +1,27 @@
+# Dependabot version updates: a weekly pull request for each ecosystem when something newer is
+# out. Dependabot only proposes; every update is a pull request that needs the usual review and
+# passing tests before a maintainer merges it. Security updates (fixes for known
+# vulnerabilities) are turned on in the repository's settings and come as they're published.
+version: 2
+updates:
+  # The Swift packages in Package.swift (Yams, swift-argument-parser), pinned by Package.resolved.
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      swift-packages:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Swift packages"
+
+  # The actions the workflows use (checkout, Pages, artifacts, Node).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "GitHub Actions"
