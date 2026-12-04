@@ -74,6 +74,9 @@ final class AppModel {
     var isImportingRecipe = false
     /// Set after a play session, to offer a compatibility report.
     var gameToReport: Game?
+    /// After a game's first session: share it with the community? (once per game)
+    var shareQuestion: Game?
+    var askToShare = true
 
     // Component updates. See AppModel+ComponentUpdates.swift.
     var componentUpdates: [ComponentUpdate] = []
@@ -189,6 +192,7 @@ final class AppModel {
         lastComponentCheck = settings.lastComponentCheck
         restorePointDays = settings.effectiveRestorePointDays
         recordPerformanceAlways = settings.isRecordingPerformanceAlways
+        askToShare = settings.isAskingToShare
         commandAsCtrl = settings.isCommandCtrl
         optionAsAlt = settings.isOptionAlt
         environment = setup?.check()
@@ -410,8 +414,30 @@ final class AppModel {
             restorePointQuestion = RestorePointQuestion(game: updated, point: point)
             return
         }
-        // Only ask for a report after a real session, not a launch that failed at once.
-        if seconds > 120 { gameToReport = updated }
+        askToShareAfterSession(updated, seconds: seconds)
+    }
+
+    /// After a game's first real session (not a launch that failed at once), asks once whether
+    /// to share it with the community, unless the player said not to ask. Sharing later is in
+    /// the game's right-click menu.
+    func askToShareAfterSession(_ game: Game, seconds: Double) {
+        guard let engine, seconds > 120, askToShare, game.shareAskedAt == nil, !engine.isLauncher(game) else { return }
+        var updated = game
+        updated.shareAskedAt = Date()
+        try? engine.library.upsert(updated)
+        shareQuestion = updated
+    }
+
+    func setAskToShare(_ ask: Bool) {
+        guard let engine else { return }
+        var settings = StorageSettings.load(fromSupportFolder: engine.paths.root)
+        settings.askToShare = ask ? nil : false
+        do {
+            try settings.save(toSupportFolder: engine.paths.root)
+            askToShare = ask
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     func removeGame(_ game: Game) {

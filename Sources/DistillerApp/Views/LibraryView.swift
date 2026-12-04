@@ -472,3 +472,44 @@ struct ReportSheet: View {
         }
     }
 }
+
+/// After a game's first session: share it with the community? Asked once per game; the
+/// player can stop it for every game. Sharing later is in the game's right-click menu.
+struct ShareQuestionSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let game: Game
+    @State private var dontAskAgain = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(game.shareKind == .submitRecipe ? "Share \(game.title) with other players?" : "Tell other players how \(game.title) ran?")
+                .font(.headline)
+            Text(game.shareKind == .submitRecipe
+                 ? "Your recipe for \(game.title) can go to the community catalogue, so other players can install the game the same way. You'll check it once more before it's sent."
+                 : "A report with how \(game.title) ran on this Mac helps other players choose a setup.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle("Don't ask after setting up games", isOn: $dontAskAgain)
+            Text("You can always share a game later: right-click it in your library.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Not Now") { finish() }
+                    .keyboardShortcut(.cancelAction)
+                Button(game.shareKind == .submitRecipe ? "Submit Recipe…" : "Report How It Ran…") {
+                    finish()
+                    if game.shareKind == .submitRecipe { model.gameToSubmit = game } else { model.gameToReport = game }
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+    }
+
+    private func finish() {
+        if dontAskAgain { model.setAskToShare(false) }
+        dismiss()
+    }
+}
