@@ -31,8 +31,8 @@ final class AppModel {
     /// Games running that Distiller didn't start (from a shortcut app, the command line).
     var externallyRunning: Set<String> = []
     var lastLauncherSync = Date.distantPast
-    /// Flipped when a launcher is expanded or collapsed, so views redraw.
-    var launcherExpansionChanged = false
+    /// The launchers whose games are hidden in the library (remembered between launches).
+    var collapsedLaunchers = Set(UserDefaults.standard.stringArray(forKey: AppModel.collapsedLaunchersKey) ?? [])
     /// A short notice floating over the library (games launchers added or removed); it goes by
     /// itself after a few seconds. Set with `showLibraryNotice`.
     var libraryNotice: String?
