@@ -37,7 +37,11 @@ public enum FrameLog {
               let end = line[approx.upperBound...].range(of: "fps") else { return nil }
         guard let fps = Double(line[approx.upperBound..<end.lowerBound]), fps.isFinite, fps > 0, fps < 10_000 else { return nil }
         let count = max(1, Int((fps * wineD3DPeriodMs / 1000).rounded()))
-        var batch = FrameBatch(pid: nil, firstFrame: 0, summary: (0, 0),
+        // Each present can be reported twice (OpenGL's wglSwapBuffers and WineD3D's present),
+        // so each reporter (function and swapchain) is kept apart like a process: the recorder
+        // uses the one that reported most, never the sum.
+        let reporter = line[line.range(of: "trace:fps:")!.upperBound..<approx.lowerBound].trimmingCharacters(in: .whitespaces)
+        var batch = FrameBatch(pid: -abs(reporter.hashValue % 1_000_000) - 1, firstFrame: 0, summary: (0, 0),
                                intervals: Array(repeating: 1000 / fps, count: count), gpuTimes: [])
         batch.approximate = true
         return batch

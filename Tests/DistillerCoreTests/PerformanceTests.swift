@@ -147,7 +147,9 @@ final class PerformanceTests: XCTestCase {
         let recorder = PerformanceRecorder()
         let stream = recorder.stream()
         recorder.start()
-        stream.append(Data("msync: up and running.\n0024:trace:fps:p 0x1 @ approx 90.00fps\n0024:trace:fps:p 0x1 @ approx 30.00fps\n".utf8))
+        // Each present reported twice, by OpenGL and by WineD3D: counted once.
+        stream.append(Data(("msync: up and running.\n0024:trace:fps:wglSwapBuffers @ approx 90.00fps, total 90.00fps\n0024:trace:fps:p 0x1 @ approx 90.00fps\n"
+                            + "0024:trace:fps:wglSwapBuffers @ approx 30.00fps, total 60.00fps\n0024:trace:fps:p 0x1 @ approx 30.00fps\n").utf8))
         XCTAssertNotNil(recorder.live.fps)
         let summary = try XCTUnwrap(recorder.stop())
         XCTAssertEqual(summary.approximate, true)
