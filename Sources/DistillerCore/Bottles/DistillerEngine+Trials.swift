@@ -82,6 +82,34 @@ extension DistillerEngine {
         return wines.sorted { ($0.family, $0.displayName) < ($1.family, $1.displayName) }
     }
 
+    /// Whose setups a game's are: a launcher's game shares the launcher's bottle, so its setups
+    /// are the launcher's (and change every game in that bottle).
+    public func trialOwner(for game: Game) -> Game {
+        guard let launcherID = game.launchedBy?.launcherID,
+              let launcher = library.load().first(where: { $0.id == launcherID }) else { return game }
+        return launcher
+    }
+
+    /// The other entries a change to `game`'s setup affects: for a launcher (or one of its
+    /// games), the launcher and every game it installed in the bottle, except `game` itself.
+    public func gamesSharingSetup(with game: Game) -> [Game] {
+        let owner = trialOwner(for: game)
+        guard owner.launchedBy == nil, isLauncher(owner) else { return [] }
+        return ([owner] + library.load().filter { $0.launchedBy?.launcherID == owner.id }).filter { $0.id != game.id }
+    }
+
+    /// Puts a launcher's games in its bottle with its bottle settings again, after its bottle or
+    /// recipe changed (a setup used, a rebuild, switching back).
+    func alignLauncherGames(of launcher: Game) {
+        guard isLauncher(launcher) else { return }
+        for game in library.load() where game.launchedBy?.launcherID == launcher.id {
+            var updated = game
+            updated.bottleID = launcher.bottleID
+            updated.recipe = Self.aligned(game.recipe, with: launcher.recipe)
+            if updated != game { try? library.upsert(updated) }
+        }
+    }
+
     /// The game as its trial plays it: the trial's bottle, Wine and graphics layer.
     public func trialGame(_ game: Game, _ trial: GameTrial) -> Game {
         var copy = game
@@ -109,9 +137,8 @@ extension DistillerEngine {
         supplied: UserSupplied = UserSupplied(), cancellation: InstallCancellation? = nil,
         progress: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> GameTrial {
-        guard game.launchedBy == nil, LauncherKind.kind(ofClient: game.recipe.launch?.exe ?? "") == nil else {
-            throw DistillerError.setupFailed("Trying other setups isn't available for launchers and their games yet: their Wine is shared by every game in the bottle.")
-        }
+        // A launcher's games share its bottle: their setups are the launcher's.
+        let game = trialOwner(for: game)
         try paths.requireAvailable(.wine)
         try paths.requireAvailable(.bottles)
         let setup = EnvironmentSetup(engine: self)
@@ -208,6 +235,7 @@ extension DistillerEngine {
     /// new setup (`keepRebuild`) or switches back (`switchBack`, which also restores the recipe).
     @discardableResult
     public func useTrial(_ game: Game, _ trial: GameTrial) throws -> Game {
+        let game = trialOwner(for: game)
         var updated = (try? library.game(id: game.id)) ?? game
         guard updated.rebuild == nil else {
             throw DistillerError.setupFailed("\(game.title) is still deciding about an earlier change. Keep it or switch back first.")
@@ -226,12 +254,14 @@ extension DistillerEngine {
         if updated.trials?.isEmpty == true { updated.trials = nil }
         try library.upsert(updated)
         _ = try? writeRecipeFile(for: updated)
+        alignLauncherGames(of: updated)
         return updated
     }
 
     /// Removes a trial, with its bottle when it has one of its own.
     @discardableResult
     public func discardTrial(_ game: Game, _ trial: GameTrial) throws -> Game {
+        let game = trialOwner(for: game)
         var updated = (try? library.game(id: game.id)) ?? game
         if trial.bottleID != updated.bottleID, trial.bottleID != updated.rebuild?.previousBottleID,
            let bottle = try? bottles.bottle(id: trial.bottleID) {

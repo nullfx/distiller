@@ -234,6 +234,7 @@ struct RecipeWorkshopView: View {
                 } header: {
                     Text("Bottle")
                 }
+                SetupsSection(game: game)
             }
             .formStyle(.grouped)
         } else {
