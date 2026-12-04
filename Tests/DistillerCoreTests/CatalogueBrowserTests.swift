@@ -8,11 +8,11 @@ final class CatalogueBrowserTests: XCTestCase {
         let json = #"""
         [
           {"slug":"guild-wars-2","title":"Guild Wars 2","publisher":"ArenaNet","genres":["mmo","rpg"],"graphics":["dxvk"],
-           "summary":{"tier":"gold","reports":1},"updated":"2026-11-07","recipes":[]},
+           "summary":{"rating":82,"stars":4,"reports":1},"updated":"2026-11-07","recipes":[]},
           {"slug":"another-game","title":"another Game","genres":["puzzle"],"graphics":["d3dmetal"],
-           "summary":{"tier":"platinum","reports":3},"updated":"2026-10-01","recipes":[]},
+           "summary":{"rating":95,"stars":4.7,"reports":3},"updated":"2026-10-01","recipes":[]},
           {"slug":"old-game","title":"Zebra Quest","description":"A quest with zebras.","genres":["rpg"],"graphics":["wined3d"],
-           "summary":{"tier":null,"reports":0},"recipes":[]}
+           "summary":{"rating":null,"reports":0},"recipes":[]}
         ]
         """#
         return try! JSONDecoder().decode([IndexGame].self, from: Data(json.utf8))
@@ -29,8 +29,8 @@ final class CatalogueBrowserTests: XCTestCase {
         XCTAssertEqual(titles("arena puzzle"), [])
         XCTAssertEqual(titles("", CatalogueFilter(genre: "rpg")), ["Guild Wars 2", "Zebra Quest"])
         XCTAssertEqual(titles("", CatalogueFilter(graphics: "d3dmetal")), ["another Game"])
-        XCTAssertEqual(titles("", CatalogueFilter(minimumTier: .gold)), ["another Game", "Guild Wars 2"])
-        XCTAssertEqual(titles("", CatalogueFilter(minimumTier: .platinum)), ["another Game"])
+        XCTAssertEqual(titles("", CatalogueFilter(minimumScore: 75)), ["another Game", "Guild Wars 2"])
+        XCTAssertEqual(titles("", CatalogueFilter(minimumScore: 90)), ["another Game"])
         let facets = CatalogueBrowser.facets(games)
         XCTAssertEqual(facets.genres, ["mmo", "puzzle", "rpg"])
         XCTAssertEqual(facets.graphics, ["d3dmetal", "dxvk", "wined3d"])

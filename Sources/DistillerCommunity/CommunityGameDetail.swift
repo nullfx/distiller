@@ -32,28 +32,39 @@ public struct DetailRecipe: Decodable, Sendable, Identifiable {
     }
 }
 
-/// A compatibility report, as published in a game's detail file.
+/// A report, as published in a game's detail file: the player's stars, whether it crashed, its
+/// score (0–100) and, when measured, its average frame rate.
 public struct CommunityReport: Decodable, Sendable, Identifiable {
     public var date: String?
-    public var tier: PlayabilityTier?
+    public var stars: Int?
+    public var crashed: Bool?
+    public var score: Double?
     public var hardwareKey: String?
+    /// The measured average frame rate (nil: not measured).
     public var fpsAverage: Double?
     public var notes: String?
 
-    public var id: String { [date, hardwareKey, tier?.rawValue, notes].compactMap { $0 }.joined(separator: "|") }
+    public var id: String { [date, hardwareKey, stars.map(String.init), notes].compactMap { $0 }.joined(separator: "|") }
+    public var isMeasured: Bool { fpsAverage != nil }
 
     enum CodingKeys: String, CodingKey {
-        case date, tier, notes
+        case date, stars, crashed, score, notes, measured
         case hardwareKey = "hardware_key"
-        case fpsAverage = "fps_avg"
+    }
+
+    struct Measured: Decodable {
+        var fpsAverage: Double?
+        enum CodingKeys: String, CodingKey { case fpsAverage = "fps_avg" }
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         date = try? container.decodeIfPresent(String.self, forKey: .date)
-        tier = (try? container.decodeIfPresent(String.self, forKey: .tier)).flatMap { $0.flatMap(PlayabilityTier.init(rawValue:)) }
+        stars = try? container.decodeIfPresent(Int.self, forKey: .stars)
+        crashed = try? container.decodeIfPresent(Bool.self, forKey: .crashed)
+        score = try? container.decodeIfPresent(Double.self, forKey: .score)
         hardwareKey = try? container.decodeIfPresent(String.self, forKey: .hardwareKey)
-        fpsAverage = try? container.decodeIfPresent(Double.self, forKey: .fpsAverage)
+        fpsAverage = (try? container.decodeIfPresent(Measured.self, forKey: .measured))??.fpsAverage
         notes = try? container.decodeIfPresent(String.self, forKey: .notes)
     }
 }

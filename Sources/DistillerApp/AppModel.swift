@@ -499,19 +499,21 @@ final class AppModel {
         }
     }
 
-    func reportURL(for game: Game, tier: PlayabilityTier, fps: Double?, notes: String) -> URL? {
+    /// The web form for a report, for players not signed in (not measured).
+    func reportURL(for game: Game, draft: ReportDraft) -> URL? {
         guard let engine, let community else { return nil }
-        let stack = try? engine.selectStack(for: game)
         return community.reportURL(
-            gameSlug: game.recipe.game.slug,
-            recipeID: game.recipe.id,
-            hardware: engine.hardware,
-            tier: tier,
-            averageFPS: fps,
-            wineVersion: stack.map { $0.wine.manifest.composedFrom?.first ?? $0.wine.id },
-            graphicsVersion: stack?.graphics?.id,
-            notes: notes
+            gameSlug: game.recipe.game.slug, recipeID: game.recipe.id, hardware: engine.hardware,
+            stars: draft.stars, crashed: draft.crashed,
+            wineVersion: draft.wineVersion, graphicsVersion: draft.graphicsVersion, notes: draft.notes
         )
+    }
+
+    /// Files a report as an issue with the player's GitHub sign-in. Returns the issue's address.
+    func fileReport(for game: Game, draft: ReportDraft) async throws -> URL {
+        guard let engine, let token = tokenStore.load() else { throw GitHubError.notSignedIn }
+        return try await RecipeSubmitter(repository: repository, token: token)
+            .fileReport(draft, gameSlug: game.recipe.game.slug, recipeID: game.recipe.id, gameTitle: game.title, hardware: engine.hardware)
     }
 
     // MARK: Helpers

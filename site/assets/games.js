@@ -1,9 +1,9 @@
 // The catalogue: the game list with search and filters, and a game's page (?game=<slug>).
 import {
   coverPath, describeHardwareKey, describeRecipe, detailURL, facets, filterGames, genreName, graphicsName,
-  installLink, mediaURL, officialInstaller, openLink, rankRecipes, safeHttpsURL, SLUG, sortGames,
+  installLink, mediaURL, officialInstaller, openLink, rankRecipes, reportScore, safeHttpsURL, SCORE_STEPS, SLUG, sortGames,
 } from "./catalogue-data.js";
-import { el, fetchCatalogue, picture, recipeViewer, tierBadge } from "./site.js";
+import { el, fetchCatalogue, picture, recipeViewer, scoreBadge } from "./site.js";
 
 const root = document.getElementById("catalogue");
 const params = new URLSearchParams(location.search);
@@ -24,7 +24,7 @@ function renderList(index) {
     query: params.get("q") ?? "",
     genre: params.get("genre") ?? "",
     graphics: params.get("graphics") ?? "",
-    minTier: params.get("tier") ?? "",
+    minScore: params.get("score") ?? "",
     sort: params.get("sort") ?? "title",
   };
 
@@ -37,8 +37,8 @@ function renderList(index) {
   };
   const genreSelect = select("Genre", "genre", [["", "All genres"], ...genres.map((genre) => [genre, genreName(genre)])]);
   const graphicsSelect = select("Graphics layer", "graphics", [["", "Any graphics layer"], ...graphics.map((layer) => [layer, graphicsName(layer)])]);
-  const tierSelect = select("Rating", "minTier", [["", "Any rating"], ["platinum", "Platinum"], ["gold", "Gold or better"], ["silver", "Silver or better"], ["bronze", "Bronze or better"]]);
-  const sortSelect = select("Sort", "sort", [["title", "Sort: title"], ["rating", "Sort: rating"], ["updated", "Sort: recently reported"]]);
+  const tierSelect = select("Score", "minScore", [["", "Any score"], ...SCORE_STEPS.map((step) => [String(step), `Score ${step} or more`])]);
+  const sortSelect = select("Sort", "sort", [["title", "Sort: title"], ["rating", "Sort: score"], ["updated", "Sort: recently reported"]]);
   search.addEventListener("input", () => { state.query = search.value; update(); });
 
   const count = el("p", { class: "result-count", "aria-live": "polite" });
@@ -53,7 +53,7 @@ function renderList(index) {
     if (state.query) next.set("q", state.query);
     if (state.genre) next.set("genre", state.genre);
     if (state.graphics) next.set("graphics", state.graphics);
-    if (state.minTier) next.set("tier", state.minTier);
+    if (state.minScore) next.set("score", state.minScore);
     if (state.sort !== "title") next.set("sort", state.sort);
     history.replaceState(null, "", next.size ? `?${next}` : location.pathname);
   }
@@ -68,7 +68,7 @@ function card(game) {
       picture(mediaURL(game.icon), "", "icon") ?? el("div", { class: "icon", "aria-hidden": "true" }),
       el("h3", { text: game.title }),
       el("div", { class: "meta" },
-        tierBadge(game.summary?.tier),
+        scoreBadge(game.summary),
         el("span", { text: `${recipes} recipe${recipes === 1 ? "" : "s"}` }),
         (game.graphics ?? []).map((layer) => el("span", { class: "chip", text: graphicsName(layer) })))));
 }
@@ -101,7 +101,7 @@ async function renderGame(slug) {
       picture(mediaURL(game.icon), "", "icon") ?? el("div", { class: "icon", "aria-hidden": "true" }),
       el("div", {},
         el("h1", { text: game.title }),
-        el("div", { class: "facts" }, facts.map((fact) => el("span", { text: fact })), tierBadge(game.summary?.tier, reportsSuffix(game.summary))))),
+        el("div", { class: "facts" }, facts.map((fact) => el("span", { text: fact })), scoreBadge(game.summary, reportsSuffix(game.summary))))),
     el("div", { class: "game-layout" },
       el("div", {},
         screenshots.length ? gallery(screenshots) : null,
@@ -189,7 +189,7 @@ function recipeBlock(game, recipe) {
       el("div", {},
         el("h3", { text: recipe.name && recipe.name !== game.title ? `${recipe.name} (${recipe.id})` : recipe.id }),
         el("div", { class: "facts" },
-          tierBadge(recipe.summary?.tier, reportsSuffix(recipe.summary)),
+          scoreBadge(recipe.summary, reportsSuffix(recipe.summary)),
           el("span", { class: "chip", text: graphicsName(recipe.graphics) }),
           authors.length ? el("span", { text: `by ${authors.join(", ")}` }) : null)),
       el("div", { class: "button-row" },
@@ -212,10 +212,10 @@ function hardwareTable(recipe) {
     el("h3", { text: "How it runs on different Macs" }),
     el("div", { class: "table-scroll" },
       el("table", {},
-        el("thead", {}, el("tr", {}, el("th", { text: "Mac" }), el("th", { text: "Rating" }), el("th", { text: "Reports" }), el("th", { text: "Median FPS" }))),
+        el("thead", {}, el("tr", {}, el("th", { text: "Mac" }), el("th", { text: "Score" }), el("th", { text: "Reports" }), el("th", { text: "Median FPS" }))),
         el("tbody", {}, rows.map(([key, summary]) => el("tr", {},
           el("td", { text: describeHardwareKey(key) }),
-          el("td", {}, tierBadge(summary.tier)),
+          el("td", {}, scoreBadge(summary)),
           el("td", { text: String(summary.reports ?? 0) }),
           el("td", { text: summary.median_fps ? String(Math.round(summary.median_fps)) : "—" })))))));
 }
@@ -227,12 +227,12 @@ function reportsList(recipe) {
     el("h3", { text: "Reports" }),
     el("div", { class: "table-scroll" },
       el("table", {},
-        el("thead", {}, el("tr", {}, el("th", { text: "Date" }), el("th", { text: "Mac" }), el("th", { text: "Rating" }), el("th", { text: "FPS" }), el("th", { text: "Notes" }))),
+        el("thead", {}, el("tr", {}, el("th", { text: "Date" }), el("th", { text: "Mac" }), el("th", { text: "Score" }), el("th", { text: "FPS" }), el("th", { text: "Notes" }))),
         el("tbody", {}, reports.slice(0, 50).map((report) => el("tr", {},
           el("td", { text: report.date ?? "" }),
           el("td", { text: describeHardwareKey(report.hardware_key) }),
-          el("td", {}, tierBadge(report.tier)),
-          el("td", { text: report.fps_avg ? String(Math.round(report.fps_avg)) : "—" }),
+          el("td", { class: "report-score", text: reportScore(report).label }),
+          el("td", { text: reportScore(report).fps === null ? "not measured" : String(reportScore(report).fps) + (reportScore(report).crashed ? ", crashed" : "") }),
           el("td", { class: "report-notes", text: report.notes ?? "" })))))));
 }
 
