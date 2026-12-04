@@ -1,6 +1,6 @@
 // Shared page helpers. Catalogue data is written by the community: it only ever reaches the
 // page through `el()` as text, and links only through the checks in catalogue-data.js.
-import { CATALOGUE_BASE, highlightYAML, recipeRawURL, tierInfo } from "./catalogue-data.js";
+import { CATALOGUE_BASE, highlightYAML, recipeRawURL, scoreInfo } from "./catalogue-data.js";
 
 /**
  * Creates an element. `props` sets attributes (`class`, `href`, `src`, …) and `text` sets
@@ -21,10 +21,11 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
-/** A tier badge ("● Gold"). */
-export function tierBadge(tier, suffix = "") {
-  const info = tierInfo(tier);
-  return el("span", { class: `tier tier-${tier ?? "none"}`, title: info.summary, text: info.label + suffix });
+/** A score badge ("● 87 · 4.3★"), or "Not rated". */
+export function scoreBadge(summary, suffix = "") {
+  const info = scoreInfo(summary);
+  const title = info.score < 0 ? "No reports yet" : `Score ${info.score} of 100, from players' reports`;
+  return el("span", { class: `score score-${info.level}`, title, text: info.label + suffix });
 }
 
 /** Fetches a catalogue file (index.json, games/<slug>.json). */

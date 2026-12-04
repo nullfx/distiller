@@ -11,11 +11,15 @@ final class CommunityTests: XCTestCase {
 
     func testDecodesBuilderOutput() throws {
         let index = try loadIndex()
-        XCTAssertEqual(index.schema, 2)
+        XCTAssertEqual(index.schema, 3)
         let game = try XCTUnwrap(index.games.first { $0.slug == "example-dx11-game" })
         let recipe = try XCTUnwrap(game.recipes.first { $0.id == "d3dmetal" })
         XCTAssertEqual(recipe.summary.reports, 3)
-        XCTAssertEqual(recipe.byHardware[Macs.m3Pro.hardwareKey]?.tier, .platinum)
+        // Schema 3: scores 0–100 and stars, not medals. Two M3 Pro reports: 97 and 90.
+        XCTAssertEqual(recipe.byHardware[Macs.m3Pro.hardwareKey]?.rating, 93.5)
+        XCTAssertEqual(recipe.summary.measuredReports, 2)
+        XCTAssertEqual(recipe.summary.rating ?? 0, (97 + 90 + 33.2) / 3, accuracy: 0.1)
+        XCTAssertNotNil(recipe.summary.stars)
         // Schema 2: the game's details from games/<slug>.yaml and its summary.
         XCTAssertEqual(game.publisher, "Example Studio")
         XCTAssertEqual(game.releaseYear, 2021)
@@ -49,18 +53,19 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual(forM1.first?.recipe.id, "dxmt-low-memory")
         XCTAssertEqual(forM1.first?.evidence, "1 report from Macs like yours")
 
-        // d3dmetal: two platinum/gold reports on this exact Mac (3.5, full weight) and one
-        // silver on an M1 (2, quarter weight): (3.5×2 + 2×0.25) / 2.25 ≈ 3.33, so Gold.
+        // d3dmetal: two reports on this exact Mac (93.5, full weight) and one on an M1 (33.2,
+        // quarter weight): (93.5×2 + 33.2×0.25) / 2.25 ≈ 86.8.
         let forM3 = RecipeRanker.rank(game.recipes, for: Macs.m3Pro)
         XCTAssertEqual(forM3.first?.recipe.id, "d3dmetal")
-        XCTAssertEqual(forM3.first?.score ?? 0, 3.333, accuracy: 0.01)
-        XCTAssertEqual(forM3.first?.tier, .gold)
+        XCTAssertEqual(forM3.first?.rating ?? 0, 86.8, accuracy: 0.1)
     }
 
-    func testTierRoundingMatchesBuilder() {
-        XCTAssertEqual(PlayabilityTier(score: 3.5), .platinum)
-        XCTAssertEqual(PlayabilityTier(score: 2.49), .silver)
-        XCTAssertEqual(PlayabilityTier(score: 0), .borked)
+    func testOlderIndexesHaveNoScores() throws {
+        // Schema 2 summaries had medal tiers and a 0–4 score: read as not rated, never as a score.
+        let old = #"{"reports":3,"score":3.33,"tier":"gold","median_fps":58}"#
+        let summary = try JSONDecoder().decode(ReportSummary.self, from: Data(old.utf8))
+        XCTAssertNil(summary.rating)
+        XCTAssertEqual(summary.medianFPS, 58)
     }
 
     func testReportURLPrefillsIssueForm() throws {
@@ -69,15 +74,16 @@ final class CommunityTests: XCTestCase {
             paths: DistillerPaths(root: FileManager.default.temporaryDirectory)
         )
         let url = client.reportURL(
-            gameSlug: "example-dx11-game", recipeID: "d3dmetal", hardware: Macs.m3Pro, tier: .gold,
-            averageFPS: 57.6, wineVersion: "crossover@24.0.7", graphicsVersion: nil, notes: "Fine"
+            gameSlug: "example-dx11-game", recipeID: "d3dmetal", hardware: Macs.m3Pro, stars: 4, crashed: false,
+            wineVersion: "crossover@24.0.7", graphicsVersion: nil, notes: "Fine"
         )
         let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
         let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         XCTAssertEqual(components.path, "/someone/distiller-recipes/issues/new")
         XCTAssertEqual(items["template"], "report.yml")
-        XCTAssertEqual(items["tier"], "gold")
-        XCTAssertEqual(items["fps_avg"], "58")
+        XCTAssertEqual(items["stars"], "4 - good", "As the form's options say")
+        XCTAssertEqual(items["crashed"], "No")
+        XCTAssertNil(items["fps_avg"], "The form isn't measured")
         XCTAssertEqual(items["gpu_cores"], "18")
         XCTAssertEqual(items["rosetta"], "true")
         XCTAssertNil(items["graphics_version"])

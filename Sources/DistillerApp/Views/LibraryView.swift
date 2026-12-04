@@ -428,46 +428,75 @@ struct GameIcon: View {
     }
 }
 
+/// Report How It Ran…: the player's rating, whether it crashed, and a recorded session
+/// (measured). Signed in, Distiller files it as an issue with everything; otherwise it opens
+/// the web form (rating and crashes, not measured).
 struct ReportSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let game: Game
 
-    @State private var tier: PlayabilityTier = .gold
-    @State private var fpsText = ""
+    @State private var stars = 4
+    @State private var crashed = false
+    @State private var recordingID: String?
     @State private var notes = ""
+    @State private var isFiling = false
+    @State private var filed: URL?
+    @State private var error: String?
+
+    private var draft: ReportDraft {
+        let versions = model.componentVersions(for: game)
+        let recording = model.engine?.performanceRecords(for: game.id).first { $0.id == recordingID }
+        return ReportDraft(stars: stars, crashed: crashed, recording: recording, notes: notes,
+                           wineVersion: versions.wine, graphicsVersion: versions.graphics)
+    }
 
     var body: some View {
         Form {
             Section {
-                Picker("How did it run?", selection: $tier) {
-                    ForEach(PlayabilityTier.allCases) { tier in
-                        Text("\(tier.displayName): \(tier.explanation)").tag(tier)
-                    }
+                ReportFields(game: game, stars: $stars, crashed: $crashed, recordingID: $recordingID, notes: $notes)
+                LabeledContent("Score") {
+                    Text("\(Int(draft.score.rounded())) of 100\(draft.measured == nil ? " (not measured)" : "")").monospacedDigit()
                 }
-                TextField("Average FPS (optional)", text: $fpsText)
-                TextField("Notes for other players", text: $notes, axis: .vertical)
-                    .lineLimit(3...6)
+                if let error { Text(error).foregroundStyle(.red) }
+                if let filed { Link("Filed: view it on GitHub", destination: filed) }
             } header: {
                 Text("Report \(game.title)")
             } footer: {
-                Text("This opens a pre-filled form on GitHub. Your report includes your Mac's chip, memory and macOS version, and nothing else about you.")
+                Text(model.isSignedInToGitHub
+                     ? "Filed as an issue on the community repository with your GitHub account. It includes \(model.hardware?.summary ?? "your Mac"), the Wine build and graphics layer, and the session you chose; a maintainer adds it to the catalogue."
+                     : "You're not signed in to GitHub, so this opens a pre-filled form in your browser: your rating, crashes and Mac, without the measured frame rates. Sign in from the toolbar to include them.")
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
+        .frame(width: 520)
+        .onAppear { recordingID = ReportFields.latestRecordingID(for: game, engine: model.engine) }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Not Now") { dismiss() }
+                Button(filed == nil ? "Not Now" : "Done") { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Open Report on GitHub") {
-                    let fps = Double(fpsText.trimmingCharacters(in: .whitespaces))
-                    if let url = model.reportURL(for: game, tier: tier, fps: fps, notes: notes) {
-                        NSWorkspace.shared.open(url)
-                    }
-                    dismiss()
-                }
+                Button(model.isSignedInToGitHub ? "File Report" : "Open Report Form") { file() }
+                    .disabled(isFiling || filed != nil)
+            }
+        }
+    }
+
+    private func file() {
+        let draft = self.draft
+        guard model.isSignedInToGitHub else {
+            if let url = model.reportURL(for: game, draft: draft) { NSWorkspace.shared.open(url) }
+            dismiss()
+            return
+        }
+        isFiling = true
+        error = nil
+        Task {
+            defer { isFiling = false }
+            do {
+                filed = try await model.fileReport(for: game, draft: draft)
+            } catch {
+                self.error = error.localizedDescription
             }
         }
     }

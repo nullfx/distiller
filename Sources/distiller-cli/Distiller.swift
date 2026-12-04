@@ -38,7 +38,6 @@ extension ComponentKind: ExpressibleByArgument {}
 extension CPUArch: ExpressibleByArgument {}
 extension GraphicsBackend: ExpressibleByArgument {}
 extension GraphicsPlacement: ExpressibleByArgument {}
-extension PlayabilityTier: ExpressibleByArgument {}
 
 func makeEngine() throws -> DistillerEngine {
     try DistillerEngine()
@@ -585,7 +584,7 @@ struct CommunityCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "community",
         abstract: "Browse shared recipes and report results.",
-        subcommands: [Refresh.self, Search.self, ReportLink.self]
+        subcommands: [Refresh.self, Search.self, CommunityReportCommand.self, ReportLink.self]
     )
 
     struct Refresh: AsyncParsableCommand {
@@ -615,8 +614,9 @@ struct CommunityCommand: AsyncParsableCommand {
             for game in matches {
                 print(game.title)
                 for ranked in RecipeRanker.rank(game.recipes, for: engine.hardware) {
-                    let tier = ranked.tier?.displayName ?? "Unrated"
-                    print("  \(ranked.recipe.id)\t\(tier)\t\(ranked.evidence)\t\(ranked.recipe.path)")
+                    let score = ranked.rating.map { "score \(Int($0.rounded()))" } ?? "not rated"
+                    let stars = ranked.recipe.summary.stars.map { String(format: ", %.1f stars", $0) } ?? ""
+                    print("  \(ranked.recipe.id)\t\(score)\(stars)\t\(ranked.evidence)\t\(ranked.recipe.path)")
                 }
             }
         }
@@ -625,17 +625,17 @@ struct CommunityCommand: AsyncParsableCommand {
     struct ReportLink: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "report-link",
-            abstract: "Print a pre-filled GitHub link for reporting how a game ran."
+            abstract: "Print a pre-filled GitHub link for reporting how a game ran, without signing in (not measured)."
         )
 
         @Argument(help: "The game ID, from 'distiller games'.")
         var game: String
 
-        @Option(help: "platinum, gold, silver, bronze or borked.")
-        var tier: PlayabilityTier
+        @Option(help: "Your rating of how it was to play, 1 to 5 stars.")
+        var stars: Int
 
-        @Option(help: "Average frames per second, if you measured it.")
-        var fps: Double?
+        @Flag(help: "The game crashed or had to be quit.")
+        var crashed = false
 
         @Option(help: "Anything others should know.")
         var notes: String = ""
@@ -648,14 +648,60 @@ struct CommunityCommand: AsyncParsableCommand {
                 gameSlug: entry.recipe.game.slug,
                 recipeID: entry.recipe.id,
                 hardware: engine.hardware,
-                tier: tier,
-                averageFPS: fps,
+                stars: min(max(stars, 1), 5),
+                crashed: crashed,
                 wineVersion: stack.map { $0.wine.manifest.composedFrom?.first ?? $0.wine.id },
                 graphicsVersion: stack?.graphics?.id,
                 notes: notes
             )
             print(url.absoluteString)
         }
+    }
+}
+
+struct CommunityReportCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "report",
+        abstract: "Report how a game ran: your rating, whether it crashed, and its latest recorded session (measured), filed with your GitHub sign-in.",
+        discussion: "Record a session first with Record Performance in the app, or: distiller launch <game> --measure. Not signed in? Use: distiller community report-link"
+    )
+
+    @Argument(help: "The game ID, from 'distiller games'.")
+    var game: String
+
+    @Option(help: "Your rating of how it was to play, 1 to 5 stars.")
+    var stars: Int
+
+    @Flag(help: "The game crashed or had to be quit.")
+    var crashed = false
+
+    @Flag(help: "Leave out the recorded session (the report isn't measured).")
+    var unmeasured = false
+
+    @Option(help: "Anything others should know.")
+    var notes: String = ""
+
+    @Flag(help: "File it without asking.")
+    var yes = false
+
+    func run() async throws {
+        guard (1...5).contains(stars) else { throw ValidationError("--stars is 1 to 5.") }
+        let engine = try makeEngine()
+        let entry = try findGame(game, in: engine)
+        guard let token = KeychainTokenStore().load() else {
+            throw ValidationError("Sign in first (distiller github login), or report without measurements: distiller community report-link \(game) --stars \(stars)")
+        }
+        let draft = reportDraft(for: entry, engine: engine, stars: stars, crashed: crashed, notes: notes, measured: !unmeasured)
+        let issue = try RecipeSubmitter.reportIssue(draft, gameSlug: entry.recipe.game.slug, recipeID: entry.recipe.id,
+                                                    gameTitle: entry.title, hardware: engine.hardware)
+        print(issue.title + "\n\n" + issue.body)
+        if !yes {
+            print("File this on GitHub? [y/N] ", terminator: "")
+            guard let answer = readLine()?.lowercased(), answer == "y" || answer == "yes" else { throw ValidationError("Not filed.") }
+        }
+        let url = try await RecipeSubmitter(repository: .default, token: token)
+            .fileReport(draft, gameSlug: entry.recipe.game.slug, recipeID: entry.recipe.id, gameTitle: entry.title, hardware: engine.hardware)
+        print("Filed: \(url.absoluteString)")
     }
 }
 

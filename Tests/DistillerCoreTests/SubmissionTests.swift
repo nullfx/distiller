@@ -118,24 +118,74 @@ final class SubmissionPlanTests: XCTestCase {
         XCTAssertThrowsError(try CommunityCheck.installerSteps(PublicInstaller(url: "http://cdn.example.com/Game.exe"), sha256: Self.installerSHA))
     }
 
-    func testReportYAMLKeepsVersionsAsText() throws {
-        let yaml = try SubmissionPlan.reportYAML(
-            ReportDraft(tier: .gold, averageFPS: 59.96, notes: "Smooth.", wineVersion: "wine-staging@11.17", graphicsVersion: nil),
-            recipe: shareableRecipe(),
-            hardware: Macs.m3Pro,
-            date: ISO8601DateFormatter().date(from: "2026-11-06T12:00:00Z")!
-        )
+    func recording(fps: Double, seconds: Double, approximate: Bool = false) -> PerformanceRecord {
+        let frames = Int(fps * seconds)
+        let summary = PerformanceSummary(intervals: Array(repeating: 1000 / fps, count: frames), approximate: approximate)!
+        return PerformanceRecord(id: "2026-11-06T12-00-00Z", gameID: "real-game", recipeID: "d3dmetal", gameSlug: "real-game",
+                                 title: "Real Game", recordedAt: Date(), summary: summary,
+                                 settings: PlaySettings(detail: .high, frameLimit: .vsync, upscaling: PlaySettings.Upscaling.none),
+                                 display: DisplayInfo(refreshHz: 60, window: "2560x1600"), wine: "wine-staging@11.17",
+                                 graphics: "dxvk-macos@1.10.3", hardwareKey: Macs.m3Pro.hardwareKey)
+    }
+
+    func testReportYAMLMatchesTheSchema() throws {
+        let draft = ReportDraft(stars: 5, recording: recording(fps: 60, seconds: 300), notes: "Smooth.", wineVersion: "wine-staging@11.17")
+        let yaml = try SubmissionPlan.reportYAML(draft, recipe: shareableRecipe(), hardware: Macs.m3Pro,
+                                                 date: ISO8601DateFormatter().date(from: "2026-11-06T12:00:00Z")!)
         XCTAssertTrue(yaml.contains("macos: '27.1'") || yaml.contains("macos: \"27.1\""), yaml)
-        XCTAssertTrue(yaml.contains("date: '2026-11-06'") || yaml.contains("date: \"2026-11-06\"") || yaml.contains("date: 2026-11-06"), yaml)
-        XCTAssertTrue(yaml.contains("fps_avg: 60\n"), yaml)
-        XCTAssertTrue(yaml.contains("tier: gold"))
-        XCTAssertFalse(yaml.contains("graphics:"))
+        XCTAssertTrue(yaml.contains("schema: 2"), yaml)
+        XCTAssertTrue(yaml.contains("stars: 5"), yaml)
+        XCTAssertTrue(yaml.contains("crashed: false"), yaml)
+        XCTAssertTrue(yaml.contains("fps_avg: 60\n"), "Whole numbers as integers: \(yaml)")
+        XCTAssertTrue(yaml.contains("window: 2560x1600"), yaml)
+        XCTAssertTrue(yaml.contains("wine: wine-staging@11.17"), yaml)
+        XCTAssertFalse(yaml.contains("\ntier:"), "No medals")
+        XCTAssertTrue(yaml.hasPrefix("schema: 2\n"), "In the schema's order")
+        XCTAssertTrue(yaml.contains("date: '2026-11-06'"), "A date stays text: \(yaml)")
+        XCTAssertTrue(yaml.contains("frame_ms_p50: 16.67\n"), yaml)
+        XCTAssertTrue(ReportYAML.readsAsText("wine-staging@11.17"))
+        for ambiguous in ["27.1", "11", "yes", "off", "2026-11-06", "1e3", "~", ""] {
+            XCTAssertFalse(ReportYAML.readsAsText(ambiguous), ambiguous)
+        }
+        XCTAssertFalse(yaml.contains("e+"), "No exponents PyYAML would read as text")
+        XCTAssertEqual(draft.score, 100, "60 fps steady, no crash, 5 stars")
+
+        // Short or estimated (OpenGL) sessions don't make a report measured.
+        XCTAssertNil(ReportDraft(stars: 4, recording: recording(fps: 60, seconds: 60)).measured)
+        let estimated = ReportDraft(stars: 4, recording: recording(fps: 60, seconds: 300, approximate: true))
+        XCTAssertNil(estimated.measured)
+        XCTAssertEqual(estimated.score, 90, "Unmeasured: (10 + 8) of 20, scaled to 100")
+        let unmeasuredYAML = try SubmissionPlan.reportYAML(estimated, recipe: shareableRecipe(), hardware: Macs.m3Pro, date: Date())
+        XCTAssertFalse(unmeasuredYAML.contains("measured:"), unmeasuredYAML)
+        XCTAssertTrue(unmeasuredYAML.contains("settings:"), "The game's settings still go in")
+    }
+
+    func testScoresLikeTheRepository() {
+        // The same cases as distiller-recipes' scripts/test_scripts.py (test_scores_reports_and_averages_them).
+        let full = PerformanceSummary(intervals: Array(repeating: 1000 / 60, count: 3600))!
+        XCTAssertEqual(ReportScore.score(stars: 5, crashed: false, measured: full), 100)
+        var slow = full
+        slow.fpsAverage = 30
+        slow.fps1PercentLow = 15
+        slow.histogram = [0, 0, 0, 0, 0, 50, 30, 20]
+        XCTAssertEqual(ReportScore.score(stars: 3, crashed: true, measured: slow), 42.7)
+        XCTAssertEqual(ReportScore.score(stars: 4, crashed: false, measured: nil), 90)
+    }
+
+    func testReportIssueCarriesTheReport() throws {
+        let issue = try RecipeSubmitter.reportIssue(ReportDraft(stars: 4, crashed: true, recording: recording(fps: 45, seconds: 600)),
+                                                    gameSlug: "real-game", recipeID: "d3dmetal", gameTitle: "Real Game", hardware: Macs.m3Pro)
+        XCTAssertEqual(issue.title, "Report: real-game/d3dmetal on \(Macs.m3Pro.hardwareKey)")
+        XCTAssertTrue(issue.body.contains("4 of 5 stars, crashed"), issue.body)
+        XCTAssertTrue(issue.body.contains("Measured for 10 min: 45 FPS average"), issue.body)
+        XCTAssertTrue(issue.body.contains("```yaml\nschema: 2"), "The block the repository's workflow reads")
     }
 
     func testPullRequestBodyMentionsReport() {
-        let body = SubmissionPlan.pullRequestBody(shareableRecipe(), hardware: Macs.m1Air, report: ReportDraft(tier: .silver))
+        let body = SubmissionPlan.pullRequestBody(shareableRecipe(), hardware: Macs.m1Air, report: ReportDraft(stars: 3))
         XCTAssertTrue(body.contains("**Real Game**"))
-        XCTAssertTrue(body.contains("Silver"))
+        XCTAssertTrue(body.contains("3 of 5 stars"))
+        XCTAssertTrue(body.contains("not measured"))
         XCTAssertTrue(body.contains("MIT license"))
         XCTAssertFalse(body.contains("Nothing here downloads the game"), "Shared recipes install from the official installer")
         XCTAssertFalse(body.contains("from the community check:"))

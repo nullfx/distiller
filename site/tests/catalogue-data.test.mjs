@@ -3,20 +3,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CATALOGUE_BASE, chipFamily, coverPath, describeHardwareKey, describeRecipe, facets, filterGames,
-  highlightYAML, installLink, mediaURL, officialInstaller, openLink, rankRecipes, recipeRawURL, recipeSourceURL, safeHttpsURL, sortGames, tierInfo,
+  highlightYAML, installLink, mediaURL, officialInstaller, openLink, rankRecipes, recipeRawURL, recipeSourceURL, safeHttpsURL, sortGames, scoreInfo, reportScore,
 } from "../assets/catalogue-data.js";
 
 const games = [
   {
     slug: "guild-wars-2", title: "Guild Wars 2", publisher: "ArenaNet", genres: ["mmo", "rpg"],
-    graphics: ["dxvk"], summary: { tier: "gold", reports: 1 }, updated: "2026-11-07",
+    graphics: ["dxvk"], summary: { rating: 82, stars: 4, reports: 1 }, updated: "2026-11-07",
     recipes: [
-      { id: "dxvk", summary: { tier: "gold", reports: 1 }, screenshots: ["media/guild-wars-2/dxvk/1.jpg"] },
-      { id: "wined3d", summary: { tier: null, reports: 0 } },
+      { id: "dxvk", summary: { rating: 82, stars: 4, reports: 1 }, screenshots: ["media/guild-wars-2/dxvk/1.jpg"] },
+      { id: "wined3d", summary: { rating: null, reports: 0 } },
     ],
   },
-  { slug: "another-game", title: "another Game", genres: ["puzzle"], graphics: ["d3dmetal"], summary: { tier: "platinum", reports: 3 }, updated: "2026-10-01", recipes: [] },
-  { slug: "old-game", title: "Zebra Quest", description: "A quest with zebras.", genres: ["rpg"], graphics: ["wined3d"], summary: { tier: null, reports: 0 }, recipes: [] },
+  { slug: "another-game", title: "another Game", genres: ["puzzle"], graphics: ["d3dmetal"], summary: { rating: 95, stars: 4.7, reports: 3 }, updated: "2026-10-01", recipes: [] },
+  { slug: "old-game", title: "Zebra Quest", description: "A quest with zebras.", genres: ["rpg"], graphics: ["wined3d"], summary: { rating: null, reports: 0 }, recipes: [] },
 ];
 
 test("links to Distiller only for valid slugs", () => {
@@ -54,7 +54,8 @@ test("filters by text, genre, graphics layer and rating", () => {
   assert.deepEqual(titles(filterGames(games, { query: "arena guild" })), ["Guild Wars 2"], "every word must match");
   assert.deepEqual(titles(filterGames(games, { genre: "rpg" })), ["Guild Wars 2", "Zebra Quest"]);
   assert.deepEqual(titles(filterGames(games, { graphics: "d3dmetal" })), ["another Game"]);
-  assert.deepEqual(titles(filterGames(games, { minTier: "gold" })), ["Guild Wars 2", "another Game"]);
+  assert.deepEqual(titles(filterGames(games, { minScore: "75" })), ["Guild Wars 2", "another Game"]);
+  assert.deepEqual(titles(filterGames(games, { minScore: 90 })), ["another Game"]);
   assert.deepEqual(facets(games), { genres: ["mmo", "puzzle", "rpg"], graphics: ["d3dmetal", "dxvk", "wined3d"] });
 });
 
@@ -69,8 +70,13 @@ test("ranks recipes and picks a cover", () => {
   assert.deepEqual(rankRecipes(games[0].recipes).map((recipe) => recipe.id), ["dxvk", "wined3d"]);
   assert.equal(coverPath(games[0]), "media/guild-wars-2/dxvk/1.jpg");
   assert.equal(coverPath(games[1]), null);
-  assert.equal(tierInfo("gold").label, "Gold");
-  assert.equal(tierInfo(null).label, "Not rated");
+  assert.equal(scoreInfo({ rating: 87.4, stars: 4.25, reports: 2 }).label, "87 · 4.3★");
+  assert.equal(scoreInfo({ rating: 87.4, reports: 2 }).level, "high");
+  assert.equal(scoreInfo({ rating: 40, reports: 1 }).level, "low");
+  assert.equal(scoreInfo(null).label, "Not rated");
+  assert.equal(scoreInfo({ tier: "gold", score: 3, reports: 2 }).label, "Not rated", "An older catalogue's medals aren't read as a score");
+  assert.deepEqual(reportScore({ score: 97, stars: 5, measured: { fps_avg: 58.4 } }), { label: "97 · ★★★★★", fps: 58, crashed: false });
+  assert.deepEqual(reportScore({ stars: 2, crashed: true }), { label: "★★☆☆☆", fps: null, crashed: true });
 });
 
 test("summarises a recipe", () => {

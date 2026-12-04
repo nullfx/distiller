@@ -12,20 +12,38 @@ export const RECIPES_REPOSITORY = "https://github.com/nullfx/distiller-recipes";
 /** Catalogue slugs and recipe ids, as the recipes repository's schemas define them. */
 export const SLUG = /^[a-z0-9][a-z0-9-]{1,63}$/;
 
-export const TIERS = {
-  platinum: { label: "Platinum", rank: 4, summary: "Runs perfectly, no tweaks needed" },
-  gold: { label: "Gold", rank: 3, summary: "Runs well after the recipe's tweaks" },
-  silver: { label: "Silver", rank: 2, summary: "Runs with minor issues" },
-  bronze: { label: "Bronze", rank: 1, summary: "Runs, but with significant issues" },
-  borked: { label: "Borked", rank: 0, summary: "Doesn't run" },
-};
+/** Minimum scores the games list can filter by. */
+export const SCORE_STEPS = [90, 75, 50];
 
 const GRAPHICS = { d3dmetal: "D3DMetal", dxmt: "DXMT", dxvk: "DXVK", wined3d: "WineD3D" };
 const GENRE_NAMES = { mmo: "MMO", rpg: "RPG" };
 const WINE_FAMILIES = { winehq: "WineHQ", gptk: "Game Porting Toolkit", any: "Any Wine" };
 
-export function tierInfo(tier) {
-  return TIERS[tier] ?? { label: "Not rated", rank: -1, summary: "No reports yet" };
+/**
+ * A summary's score (0–100, the average of its reports' scores, from the recipes repository's
+ * scripts/scoring.py) and stars, for display: `{ score, stars, label, level }`. `score` is -1
+ * without reports. Older catalogues (medal tiers) read as not rated.
+ */
+export function scoreInfo(summary) {
+  const rating = summary?.rating;
+  if (typeof rating !== "number" || !(summary?.reports > 0)) {
+    return { score: -1, stars: null, label: "Not rated", level: "none" };
+  }
+  const score = Math.round(rating);
+  const stars = typeof summary.stars === "number" ? summary.stars : null;
+  const label = `${score}` + (stars === null ? "" : ` · ${stars.toFixed(1)}★`);
+  return { score, stars, label, level: rating >= 75 ? "high" : rating >= 50 ? "mid" : "low" };
+}
+
+/** A report's own score and stars ("97 · ★★★★★"), and whether it was measured. */
+export function reportScore(report) {
+  const stars = Number.isInteger(report?.stars) ? Math.min(Math.max(report.stars, 0), 5) : 0;
+  const score = typeof report?.score === "number" ? Math.round(report.score) : null;
+  return {
+    label: (score === null ? "" : `${score} · `) + "★".repeat(stars) + "☆".repeat(5 - stars),
+    fps: typeof report?.measured?.fps_avg === "number" ? Math.round(report.measured.fps_avg) : null,
+    crashed: report?.crashed === true,
+  };
 }
 
 export function graphicsName(id) {
@@ -207,11 +225,11 @@ export function openLink(game) {
   return SLUG.test(game ?? "") ? `distiller://game/${game}` : null;
 }
 
-/** The best-rated recipe first; unrated recipes last. */
+/** The best-scoring recipe first; unrated recipes last. */
 export function rankRecipes(recipes) {
   return [...(recipes ?? [])].sort((a, b) => {
-    const tier = tierInfo(b.summary?.tier).rank - tierInfo(a.summary?.tier).rank;
-    if (tier !== 0) return tier;
+    const score = scoreInfo(b.summary).score - scoreInfo(a.summary).score;
+    if (score !== 0) return score;
     return (b.summary?.reports ?? 0) - (a.summary?.reports ?? 0);
   });
 }
@@ -237,17 +255,17 @@ export function facets(games) {
 
 /**
  * Games matching the filters: `query` (title, publisher, developer, description),
- * `genre`, `graphics` (a layer any recipe uses) and `minTier` (a tier name).
+ * `genre`, `graphics` (a layer any recipe uses) and `minScore` (0–100).
  */
-export function filterGames(games, { query = "", genre = "", graphics = "", minTier = "" } = {}) {
+export function filterGames(games, { query = "", genre = "", graphics = "", minScore = "" } = {}) {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
-  const minimum = minTier ? tierInfo(minTier).rank : -Infinity;
+  const minimum = minScore === "" || minScore === null ? -Infinity : Number(minScore);
   return (games ?? []).filter((game) => {
     const text = [game.title, game.publisher, game.developer, game.description].join(" ").toLowerCase();
     if (!words.every((word) => text.includes(word))) return false;
     if (genre && !(game.genres ?? []).includes(genre)) return false;
     if (graphics && !(game.graphics ?? []).includes(graphics)) return false;
-    if (tierInfo(game.summary?.tier).rank < minimum) return false;
+    if (scoreInfo(game.summary).score < minimum) return false;
     return true;
   });
 }
@@ -257,7 +275,7 @@ export function sortGames(games, by = "title") {
   const byTitle = (a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: "base" });
   const copy = [...(games ?? [])];
   if (by === "rating") {
-    return copy.sort((a, b) => tierInfo(b.summary?.tier).rank - tierInfo(a.summary?.tier).rank || byTitle(a, b));
+    return copy.sort((a, b) => scoreInfo(b.summary).score - scoreInfo(a.summary).score || byTitle(a, b));
   }
   if (by === "updated") {
     return copy.sort((a, b) => String(b.updated ?? "").localeCompare(String(a.updated ?? "")) || byTitle(a, b));

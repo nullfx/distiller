@@ -80,7 +80,8 @@ struct LinkInstallSheet: View {
     }
 
     private func rating(_ recipe: IndexRecipe) -> String {
-        guard let tier = recipe.summary.tier else { return "Not rated yet" }
-        return "\(tier.displayName) (\(recipe.summary.reports) report\(recipe.summary.reports == 1 ? "" : "s"))"
+        guard let rating = recipe.summary.rating, recipe.summary.reports > 0 else { return "Not rated yet" }
+        let stars = recipe.summary.stars.map { ", \($0.formatted(.number.precision(.fractionLength(1)))) stars" } ?? ""
+        return "Score \(Int(rating.rounded())) of 100\(stars) (\(recipe.summary.reports) report\(recipe.summary.reports == 1 ? "" : "s"))"
     }
 }
