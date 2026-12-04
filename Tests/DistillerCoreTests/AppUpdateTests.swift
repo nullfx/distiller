@@ -50,6 +50,8 @@ final class AppUpdateTests: XCTestCase {
         XCTAssertFalse(AppUpdater.isNewer("1.0.0", than: "1.0.0"))
         XCTAssertFalse(AppUpdater.isNewer("0.9.0", than: "1.0.0"))
         XCTAssertFalse(AppUpdater.isNewer("9.0.0", than: DistillerVersion.development), "development builds never update")
+        XCTAssertFalse(AppUpdater.isNewer("1.2.4", than: "1.2.3-dev.ac63a5d"), "local builds never update")
+        XCTAssertTrue(AppUpdater.isNewer("1.2.4", than: "1.2.3-beta.1"), "pre-releases still do")
     }
 
     func testFindsTheDiskImageInTheChecksums() {

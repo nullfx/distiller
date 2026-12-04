@@ -45,7 +45,8 @@ public struct AppUpdater: Sendable {
     /// Whether `available` is a newer version than `current`. Development builds (no version)
     /// never update.
     public static func isNewer(_ available: String, than current: String) -> Bool {
-        guard current != DistillerVersion.development else { return false }
+        // Development builds (`swift run`, and local bundles: 1.2.3-dev.<commit>) never update.
+        guard current != DistillerVersion.development, !current.contains("-dev.") else { return false }
         return VersionNumber(available) > VersionNumber(current)
     }
 

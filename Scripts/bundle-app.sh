@@ -9,8 +9,11 @@
 # else the first "Apple Development" identity in the keychain, else ad hoc as a last resort.
 #
 # Release builds (.github/workflows/release.yml) also set:
-#   DISTILLER_VERSION   the version (default: the VERSION file); a suffix such as -beta.1 is
-#                       kept in DistillerVersion and dropped from CFBundleShortVersionString
+#   DISTILLER_VERSION   the version; a suffix such as -beta.1 is kept in DistillerVersion and
+#                       dropped from CFBundleShortVersionString. Default (local builds): the
+#                       next release's version (Scripts/next-version.sh; the VERSION file when
+#                       the tags can't be read) with -dev.<commit>, so a local build never
+#                       passes for a release (`distiller --version` says 1.2.3-dev.c8ca4c3)
 #   DISTILLER_BUILD     CFBundleVersion (default 1)
 #   DISTILLER_OUT       the folder for Distiller.app (default dist)
 #   DISTILLER_UPDATE_REPOSITORY  owner/name whose GitHub releases this build updates from
@@ -22,7 +25,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-release}"
-VERSION="${DISTILLER_VERSION:-$(tr -d '[:space:]' < VERSION)}"
+if [ -n "${DISTILLER_VERSION:-}" ]; then
+  VERSION="$DISTILLER_VERSION"
+else
+  BASE="$(Scripts/next-version.sh 2>/dev/null || tr -d '[:space:]' < VERSION)"
+  VERSION="$BASE-dev.$(git rev-parse --short HEAD 2>/dev/null || echo local)"
+fi
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
   echo "'$VERSION' isn't a version like 1.2.3 or 1.2.3-beta.1 (see VERSION)." >&2
   exit 1
