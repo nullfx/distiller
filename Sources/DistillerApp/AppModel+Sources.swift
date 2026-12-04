@@ -170,8 +170,8 @@ final class MissingSourceSession: Identifiable {
 extension AppModel {
     /// Before installing a recipe: for each Wine build it names that Distiller doesn't have,
     /// asks the player to describe (or install) its source. False if they cancelled.
-    func resolveMissingComponents(for recipe: Recipe) async -> Bool {
-        guard let engine else { return false }
+    func resolveMissingComponents(for recipe: Recipe, engine target: DistillerEngine? = nil) async -> Bool {
+        guard let engine = target ?? self.engine else { return false }
         for missing in engine.missingComponents(for: recipe) {
             let submitter = tokenStore.load().map { RecipeSubmitter(repository: repository, token: $0) }
             let installed = await withCheckedContinuation { continuation in
@@ -192,8 +192,8 @@ extension AppModel {
     /// their sources list, checked against their SHA-256. A source labelled as including D3DMetal
     /// is downloaded only after the player agrees. Throws with the reasons when something can't
     /// be had; false if the player declined.
-    func prepareComponents(for recipe: Recipe) async throws -> Bool {
-        guard let engine else { return false }
+    func prepareComponents(for recipe: Recipe, engine target: DistillerEngine? = nil) async throws -> Bool {
+        guard let engine = target ?? self.engine else { return false }
         let plan = engine.componentPlan(for: recipe)
         guard plan.problems.isEmpty else {
             throw DistillerError.setupFailed("\(recipe.game.title) can't be installed yet. " + plan.problems.joined(separator: " "))
