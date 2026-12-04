@@ -86,24 +86,42 @@ private struct LibraryNoticeCard: View {
 }
 
 /// The list: games, and launchers whose games are indented beneath them (A to Z), which open
-/// and close.
+/// and close. Drawn as plain rows rather than a DisclosureGroup: in a macOS List that keeps
+/// its own open/closed state, which drifts from the player's choice when the list reloads.
 private struct LibraryList: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let _ = model.launcherExpansionChanged
+        // Room for a launcher's chevron, so every top-level icon lines up.
+        let hasLaunchers = model.topLevelGames.contains { !model.launcherGames($0).isEmpty }
         List {
             ForEach(model.topLevelGames) { game in
                 let children = model.launcherGames(game)
                 if children.isEmpty {
                     GameRow(game: game)
+                        .padding(.leading, hasLaunchers ? 20 : 0)
                 } else {
-                    DisclosureGroup(isExpanded: Binding(get: { model.isExpanded(game) }, set: { model.setExpanded(game, $0) })) {
+                    let expanded = model.isExpanded(game)
+                    HStack(spacing: 4) {
+                        Button {
+                            withAnimation(.snappy) { model.setExpanded(game, !expanded) }
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .rotationEffect(.degrees(expanded ? 90 : 0))
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(expanded ? "Hide \(game.title)'s games" : "Show \(game.title)'s games")
+                        GameRow(game: game)
+                    }
+                    if expanded {
                         ForEach(children) { child in
                             GameRow(game: child)
+                                .padding(.leading, 34)
                         }
-                    } label: {
-                        GameRow(game: game)
                     }
                 }
             }
@@ -119,7 +137,6 @@ private struct LibraryGrid: View {
     static let columns = [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 18)]
 
     var body: some View {
-        let _ = model.launcherExpansionChanged
         let launchers = model.topLevelGames.filter { model.isLauncher($0) }
         let standalone = model.topLevelGames.filter { !model.isLauncher($0) }
         ScrollView {

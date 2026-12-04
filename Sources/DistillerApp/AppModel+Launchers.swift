@@ -216,13 +216,11 @@ extension AppModel {
 
     /// Whether a launcher's games are shown (open unless the player closed it; remembered).
     func isExpanded(_ launcher: Game) -> Bool {
-        !(UserDefaults.standard.stringArray(forKey: Self.collapsedLaunchersKey) ?? []).contains(launcher.id)
+        !collapsedLaunchers.contains(launcher.id)
     }
 
     func setExpanded(_ launcher: Game, _ expanded: Bool) {
-        var collapsed = Set(UserDefaults.standard.stringArray(forKey: Self.collapsedLaunchersKey) ?? [])
-        if expanded { collapsed.remove(launcher.id) } else { collapsed.insert(launcher.id) }
-        UserDefaults.standard.set(Array(collapsed).sorted(), forKey: Self.collapsedLaunchersKey)
-        launcherExpansionChanged.toggle()
+        if expanded { collapsedLaunchers.remove(launcher.id) } else { collapsedLaunchers.insert(launcher.id) }
+        UserDefaults.standard.set(collapsedLaunchers.sorted(), forKey: Self.collapsedLaunchersKey)
     }
 }
