@@ -43,9 +43,14 @@ struct DistillerApp: App {
         .handlesExternalEvents(matching: ["*"])
         .defaultSize(width: 920, height: 580)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Distiller") { model.refreshCommandLineTool(); AboutPanel.show(model: model) }
+            }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { model.checkForUpdatesFromMenu() }
                     .disabled(model.isCheckingForUpdates || model.isInstallingAppUpdate)
+                Button(model.commandLineToolMenuTitle) { model.commandLineToolMenuAction() }
+                    .disabled(model.commandLineToolStatus == nil || model.busyMessage != nil)
             }
             CommandGroup(after: .newItem) {
                 Button("Create Recipe…") { model.isCreatingRecipe = true }

@@ -61,6 +61,9 @@ done
 # App icon, made from Design/AppIcon.svg by Scripts/make-icon.sh.
 cp Design/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
+# The About panel's copyright line, from the licence.
+COPYRIGHT="$(grep -m1 '^Copyright' LICENSE | sed 's/(c)/©/'). MIT License."
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -76,6 +79,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>DistillerVersion</key><string>$VERSION</string>
   $UPDATE_KEY
   <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>NSHumanReadableCopyright</key><string>$COPYRIGHT</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
   <key>NSHighResolutionCapable</key><true/>
