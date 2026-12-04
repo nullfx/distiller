@@ -10,8 +10,9 @@ extension AppModel {
     /// to install the recipe again into a fresh bottle instead.
     func createTrial(for game: Game, wine: TrialWine, graphics: GraphicsBackend) {
         guard let engine else { return }
-        guard running[game.id] == nil else {
-            errorMessage = "Quit \(game.title) before trying another setup."
+        let owner = engine.trialOwner(for: game)
+        guard running[game.id] == nil, running[owner.id] == nil, !isLauncherActive(owner) else {
+            errorMessage = "Quit \(owner.title) before trying another setup: its bottle is copied as it is."
             return
         }
         Task {

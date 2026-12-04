@@ -94,6 +94,7 @@ extension DistillerEngine {
         updated.bottleID = fresh.id
         updated.rebuild = Game.Rebuild(previousBottleID: old.id, rebuiltAt: Date())
         try library.upsert(updated)
+        alignLauncherGames(of: updated)
         // The editable copy of the recipe lives next to the bottle.
         let oldRecipeFile = bottles.root(of: old).appendingPathComponent("recipe.yaml")
         if FileManager.default.fileExists(atPath: oldRecipeFile.path) {
@@ -130,6 +131,7 @@ extension DistillerEngine {
         updated.rebuild = nil
         try library.upsert(updated)
         if rebuild.previousStack != nil { _ = try? writeRecipeFile(for: updated) }
+        alignLauncherGames(of: updated)
         if let fresh { try bottles.delete(fresh) }
         return updated
     }

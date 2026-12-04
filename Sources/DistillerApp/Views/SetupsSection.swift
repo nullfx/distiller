@@ -9,10 +9,28 @@ struct SetupsSection: View {
     let game: Game
     @State private var isChoosing = false
 
+    /// Whose setups these are: a launcher's game shares the launcher's bottle.
+    private var owner: Game { model.engine?.trialOwner(for: game) ?? game }
+    /// Everyone else a change affects (the launcher and its other games).
+    private var sharing: [Game] { model.engine?.gamesSharingSetup(with: game) ?? [] }
+    private var isBusy: Bool {
+        model.running[owner.id] != nil || model.running[game.id] != nil || model.isLauncherActive(owner) || model.busyMessage != nil
+    }
+
     private var current: (wine: String, graphics: GraphicsBackend)? {
         guard let engine = model.engine, let stack = try? engine.selectStack(for: game) else { return nil }
         let wine = stack.wine.manifest.composedFrom?.first ?? stack.wine.id
         return (wine, engine.resolve(game.recipe, overrides: game.overrides).graphics)
+    }
+
+    static func names(_ games: [Game]) -> String {
+        let titles = games.map(\.title)
+        switch titles.count {
+        case 0: return ""
+        case 1: return titles[0]
+        case 2...4: return titles.dropLast().joined(separator: ", ") + " and " + titles.last!
+        default: return titles.prefix(3).joined(separator: ", ") + " and \(titles.count - 3) more"
+        }
     }
 
     var body: some View {
@@ -22,21 +40,29 @@ struct SetupsSection: View {
                          detail: "The game's setup",
                          result: model.bestResult(for: game, wine: current.wine, graphics: current.graphics))
             }
-            ForEach(game.trials ?? []) { trial in
-                TrialRow(game: game, trial: trial)
+            if !sharing.isEmpty {
+                Label("These are \(owner.title)'s setups: \(owner.title) and its games share one bottle, so a setup used here changes \(SetupsSection.names(sharing)) too.",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(owner.trials ?? []) { trial in
+                TrialRow(game: game, owner: owner, sharing: sharing, trial: trial)
             }
             Button("Try Another Setup…") { isChoosing = true }
-                .disabled(model.running[game.id] != nil || model.busyMessage != nil || game.rebuild != nil)
+                .disabled(isBusy || owner.rebuild != nil)
         } header: {
             Text("Setups")
         } footer: {
-            Text(game.rebuild != nil
-                 ? "Keep the new bottle or switch back (above) before trying more setups."
-                 : "Try the game with another Wine or graphics layer, play it, and choose Record Performance… to compare frame rates. Another Wine gets a copy of this bottle; your game's own setup isn't touched until you use another.")
+            Text(owner.rebuild != nil
+                 ? "Keep the new bottle or switch back (above\(owner.id == game.id ? "" : ", in \(owner.title)'s settings")) before trying more setups."
+                 : sharing.isEmpty
+                    ? "Try the game with another Wine or graphics layer, play it, and choose Record Performance… to compare frame rates. Another Wine gets a copy of this bottle; your game's own setup isn't touched until you use another."
+                    : "Try \(owner.title) with another Wine or graphics layer and play \(game.title) with it. Another Wine gets a copy of the whole bottle, with every game in it; nothing changes for them until you use a setup. Quit \(owner.title) before trying one.")
                 .fixedSize(horizontal: false, vertical: true)
         }
         .sheet(isPresented: $isChoosing) {
-            TrySetupSheet(game: game)
+            TrySetupSheet(game: game, owner: owner, sharing: sharing)
         }
     }
 }
@@ -75,20 +101,30 @@ private struct SetupRow<Actions: View>: View {
 private struct TrialRow: View {
     @Environment(AppModel.self) private var model
     let game: Game
+    let owner: Game
+    let sharing: [Game]
     let trial: GameTrial
+    @State private var isConfirmingUse = false
 
     var body: some View {
         SetupRow(title: trial.label, detail: method, result: model.bestResult(for: game, wine: trial.wine, graphics: trial.graphics)) {
             if model.running[game.id] != nil {
                 Button("Stop") { model.stop(game) }
             } else {
-                Menu("Play") {
-                    Button("Play") { model.playTrial(game, trial) }
-                    Button("Record Performance…") { model.recordTrial(game, trial) }
+                if sharing.isEmpty {
+                    Menu("Play") {
+                        Button("Play") { model.playTrial(game, trial) }
+                        Button("Record Performance…") { model.recordTrial(game, trial) }
+                    }
+                    .fixedSize()
+                } else {
+                    Button(model.isLauncher(game) ? "Open" : "Play") { model.playTrial(game, trial) }
+                        .help("Starts \(game.title) with this setup\(model.isLauncher(game) ? "" : ", through \(owner.title)")")
                 }
-                .fixedSize()
                 Menu {
-                    Button("Use This Setup") { model.useTrial(game, trial) }
+                    Button("Use This Setup") {
+                        if sharing.isEmpty { model.useTrial(game, trial) } else { isConfirmingUse = true }
+                    }
                     Button("Discard", role: .destructive) { model.discardTrial(game, trial) }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -96,6 +132,11 @@ private struct TrialRow: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help("Use this setup for the game, or discard it")
+                .confirmationDialog("Use this setup for \(owner.title) and all its games?", isPresented: $isConfirmingUse) {
+                    Button("Use for \(owner.title) and Its Games") { model.useTrial(game, trial) }
+                } message: {
+                    Text("\(owner.title) and its games share one bottle, so \(SetupsSection.names(sharing.filter { $0.id != owner.id } + (game.id == owner.id ? [] : [game]))) will also use \(trial.label). Its previous bottle is kept until you choose Keep New Bottle or Switch Back in \(owner.title)'s settings.")
+                }
             }
         }
     }
@@ -114,6 +155,8 @@ private struct TrySetupSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let game: Game
+    let owner: Game
+    let sharing: [Game]
     @State private var wineID: String?
     @State private var graphics: GraphicsBackend = .wined3d
 
@@ -122,7 +165,12 @@ private struct TrySetupSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Try \(game.title) with another setup").font(.headline)
+            Text(sharing.isEmpty ? "Try \(game.title) with another setup" : "Try \(owner.title) with another setup").font(.headline)
+            if !sharing.isEmpty {
+                Text("\(game.title) shares \(owner.title)'s bottle, so this setup is \(owner.title)'s. Trying it doesn't change anything yet; using it would change \(SetupsSection.names(sharing)) as well.")
+                    .font(.callout).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Form {
                 Picker("Wine", selection: $wineID) {
                     Text("Choose…").tag(String?.none)

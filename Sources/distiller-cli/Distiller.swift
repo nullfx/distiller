@@ -896,7 +896,9 @@ struct GameSetupsCommand: AsyncParsableCommand {
     }
 
     static func trial(_ id: String, of game: Game) throws -> GameTrial {
-        guard let trial = game.trials?.first(where: { $0.id == id }) else {
+        // A launcher's game: its setups are the launcher's.
+        let owner = (try? makeEngine())?.trialOwner(for: game) ?? game
+        guard let trial = owner.trials?.first(where: { $0.id == id }) else {
             throw ValidationError("\(game.title) has no setup \(id). See: distiller games setups list \(game.id)")
         }
         return trial
@@ -922,7 +924,11 @@ struct GameSetupsCommand: AsyncParsableCommand {
                 let graphics = engine.resolve(game.recipe, overrides: game.overrides).graphics
                 print("(the game's)\t\(wine) + \(graphics.displayName)\t\(best(wine, graphics))")
             }
-            for trial in game.trials ?? [] {
+            let sharing = engine.gamesSharingSetup(with: game)
+            if !sharing.isEmpty {
+                print("These are \(engine.trialOwner(for: game).title)'s setups; using one also changes: " + sharing.map(\.title).joined(separator: ", "))
+            }
+            for trial in engine.trialOwner(for: game).trials ?? [] {
                 print("\(trial.id)\t\(trial.label)\t\(best(trial.wine, trial.graphics))")
             }
         }
@@ -980,6 +986,10 @@ struct GameSetupsCommand: AsyncParsableCommand {
         func run() throws {
             let engine = try makeEngine()
             let game = try GameSetupsCommand.game(game, engine: engine)
+            let sharing = engine.gamesSharingSetup(with: game)
+            if !sharing.isEmpty {
+                print("This also changes " + sharing.map(\.title).joined(separator: ", ") + " (they share one bottle).")
+            }
             let updated = try engine.useTrial(game, try GameSetupsCommand.trial(setup, of: game))
             print("\(updated.title) now uses \(updated.recipe.stack.runner.source ?? updated.recipe.stack.runner.family) \(updated.recipe.stack.runner.version ?? "") with \(updated.recipe.stack.graphics.displayName).")
             if updated.rebuild != nil { print("Its previous bottle is kept: distiller games rebuild \(updated.id) --keep (or --switch-back)") }
