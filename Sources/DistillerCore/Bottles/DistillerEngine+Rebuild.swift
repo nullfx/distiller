@@ -120,8 +120,16 @@ extension DistillerEngine {
         let old = try bottles.bottle(id: rebuild.previousBottleID)
         let fresh = try? bottles.bottle(id: updated.bottleID)
         updated.bottleID = old.id
+        // After a trial setup was used: the recipe's Wine and graphics layer as they were.
+        if let stack = rebuild.previousStack { updated.recipe.stack = stack }
+        if rebuild.previousStack != nil {
+            var overrides = updated.overrides ?? LocalOverrides()
+            overrides.graphics = rebuild.previousGraphicsOverride
+            updated.overrides = overrides.isEmpty ? nil : overrides
+        }
         updated.rebuild = nil
         try library.upsert(updated)
+        if rebuild.previousStack != nil { _ = try? writeRecipeFile(for: updated) }
         if let fresh { try bottles.delete(fresh) }
         return updated
     }
