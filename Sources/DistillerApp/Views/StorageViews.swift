@@ -67,6 +67,8 @@ private struct StorageLocationRow: View {
 struct SettingsView: View {
     var body: some View {
         TabView {
+            SettingsPane { CommandLineToolSection() }
+                .tabItem { Label("General", systemImage: "gearshape") }
             SettingsPane {
                 StorageLocationsSection(header: "Storage")
                 LogsSettingsSection()
@@ -272,5 +274,65 @@ struct AssistantSettingsSection: View {
         } footer: {
             Text("Distiller doesn't change other apps' settings. Add the command above to your AI app's MCP servers and the app starts Distiller's server when it needs it. Any app that supports local (stdio) MCP servers can connect.")
         }
+    }
+}
+
+/// Settings ▸ General: the `distiller` command on PATH, its state, and installing, uninstalling or
+/// copying the command to do it in Terminal.
+struct CommandLineToolSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var copied = false
+
+    var body: some View {
+        Section {
+            LabeledContent("Status") {
+                Text(statusText).foregroundStyle(statusIsGood ? Color.secondary : Color.orange)
+                    .multilineTextAlignment(.trailing)
+            }
+            if model.commandLineToolStatus == .installed, !model.commandLineToolOnPath {
+                Text("New Terminal windows don't have /usr/local/bin on their PATH, so run it as /usr/local/bin/distiller, or add that folder to your shell's PATH.")
+                    .font(.caption).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                if model.commandLineToolStatus == .installed {
+                    Button("Uninstall…") { model.uninstallCommandLineTool() }
+                } else {
+                    Button(model.commandLineToolStatus == .notInstalled || model.commandLineToolStatus == nil ? "Install…" : "Repair…") {
+                        model.installCommandLineTool()
+                    }
+                }
+                Button(copied ? "Copied" : "Copy Command") {
+                    model.copyCommandLineToolCommand()
+                    copied = true
+                }
+                .help("Copies the command that installs it, to run in Terminal yourself")
+            }
+            .disabled(model.commandLineToolStatus == nil || model.busyMessage != nil)
+        } header: {
+            Text("Command-line tool")
+        } footer: {
+            Text("Puts the distiller command in /usr/local/bin, linked to the tool inside this copy of Distiller, so it's always the same version as the app. macOS asks for your password once; your shell's files aren't changed. Everything the app does, you can do with it: run distiller --help.")
+        }
+        .onAppear { model.refreshCommandLineTool(); copied = false }
+    }
+
+    private var statusText: String {
+        switch model.commandLineToolStatus {
+        case nil: return "Only available in the Distiller app"
+        case .installed?: return "Installed: distiller runs this Distiller"
+        case .notInstalled?: return "Not installed"
+        case .broken(let target)?: return "Broken: it ran a Distiller that's no longer at \(Self.app(target))"
+        case .otherDistiller(let target)?: return "Runs another copy of Distiller, at \(Self.app(target))"
+        case .other(let description)?: return "/usr/local/bin/distiller is \(description)"
+        }
+    }
+
+    private var statusIsGood: Bool {
+        model.commandLineToolStatus == .installed || model.commandLineToolStatus == .notInstalled
+    }
+
+    static func app(_ tool: String) -> String {
+        tool.replacingOccurrences(of: "/Contents/Helpers/distiller", with: "")
     }
 }

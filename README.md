@@ -12,6 +12,8 @@ A native SwiftUI launcher for running Windows games on Apple silicon Macs with W
 
 **[Download Distiller](https://github.com/nullfx/distiller/releases/latest/download/Distiller.dmg)** (the latest release, signed and notarized), open `Distiller.dmg` and drag Distiller to Applications. [All releases](https://github.com/nullfx/distiller/releases) have notes and checksums.
 
+**The `distiller` command.** Everything the app does also works from Terminal. Choose **Distiller ▸ Install Command-Line Tool…** (or **Settings ▸ General**): it links `/usr/local/bin/distiller` to the tool inside the app, so it's always the app's version. macOS asks for your password once; your shell's files aren't changed. The menu item becomes **Uninstall** (or **Repair**, if the link points at a copy of Distiller that has moved), and **Copy Command** gives you the command to run yourself instead.
+
 ## Requirements
 
 - An Apple silicon Mac with macOS 14 or later (macOS 27 recommended for Game Porting Toolkit 4).

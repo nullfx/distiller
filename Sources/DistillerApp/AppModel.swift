@@ -121,6 +121,9 @@ final class AppModel {
     /// The account's picture, downloaded once per sign-in. See AppModel+Authoring.swift.
     var githubAvatar: NSImage?
     var signInCode: DeviceCode?
+    /// The `distiller` command on PATH (nil: not running from an app bundle). See AppModel+CommandLineTool.swift.
+    var commandLineToolStatus: CommandLineTool.Status?
+    var commandLineToolOnPath = true
     /// What the library's games need that isn't installed. See AppModel+Sources.swift.
     var libraryNeeds: [LibraryNeed] = []
     /// The signed-in account collaborates on the community repository. See AppModel+Review.swift.
@@ -133,6 +136,7 @@ final class AppModel {
         do {
             let engine = try await Task.detached { try DistillerEngine() }.value
             self.engine = engine
+            refreshCommandLineTool()
             self.community = CommunityClient(paths: engine.paths)
             self.setup = EnvironmentSetup(engine: engine)
             self.index = community?.cachedIndex()
