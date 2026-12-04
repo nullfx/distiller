@@ -23,7 +23,10 @@ extension AppModel {
                 if !added.isEmpty { notes.append("\(Self.list(added)) \(added.count == 1 ? "was" : "were") installed in \(kind.displayName) and added to your library.") }
                 if !removed.isEmpty { notes.append("\(Self.list(removed)) \(removed.count == 1 ? "was" : "were") uninstalled in \(kind.displayName) and removed from your library.") }
             }
-            showLibraryNotice(notes.joined(separator: " "))
+            if !sync.duplicates.isEmpty {
+                notes.append("Removed \(sync.duplicates.count) duplicate \(sync.duplicates.count == 1 ? "entry" : "entries") listed under launchers' games. Your games and bottles weren't changed.")
+            }
+            if !notes.isEmpty { showLibraryNotice(notes.joined(separator: " ")) }
         }
         // Also notices games started outside the app (shortcut apps), so it runs whenever there are games.
         if launcherTimer == nil, !games.isEmpty {

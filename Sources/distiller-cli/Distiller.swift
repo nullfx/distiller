@@ -452,6 +452,7 @@ struct GamesCommand: ParsableCommand {
             let sync = engine.syncLauncherGames()
             for game in sync.added { print("Added \(game.title), which \(game.launchedBy?.kind.displayName ?? "its launcher") installed.") }
             for game in sync.removed { print("Removed \(game.title), which \(game.launchedBy?.kind.displayName ?? "its launcher") uninstalled.") }
+            if !sync.duplicates.isEmpty { print("Removed \(sync.duplicates.count) duplicate entries listed under launchers' games (games and bottles unchanged).") }
             let games = engine.library.load()
             if games.isEmpty { print("Your library is empty. Add a game with: distiller install <recipe.yaml>") }
             for game in games {

@@ -10,7 +10,11 @@ import Foundation
 public struct LauncherSync: Equatable, Sendable {
     public var added: [Game] = []
     public var removed: [Game] = []
-    public var isEmpty: Bool { added.isEmpty && removed.isEmpty }
+    /// Duplicate entries taken out (listed under a launcher's game instead of the launcher).
+    public var duplicates: [Game] = []
+    /// Entries that had lost their launcher link and were linked again.
+    public var relinked: [Game] = []
+    public var isEmpty: Bool { added.isEmpty && removed.isEmpty && duplicates.isEmpty && relinked.isEmpty }
 }
 
 /// What's running in each bottle now: the Windows programs (as Wine shows them) and Wine's own
@@ -30,8 +34,9 @@ extension DistillerEngine {
 
     /// The launcher a library entry is (nil for games, including a launcher's games).
     public func launcherKind(of game: Game) -> LauncherKind? {
-        guard game.launchedBy == nil, let exe = resolve(game.recipe, overrides: game.overrides).launch?.exe else { return nil }
-        return LauncherKind.kind(ofClient: exe)
+        guard game.launchedBy == nil, let launch = resolve(game.recipe, overrides: game.overrides).launch,
+              !LauncherKind.launchesGame(launch.args) else { return nil }
+        return LauncherKind.kind(ofClient: launch.exe)
     }
 
     public func isLauncher(_ game: Game) -> Bool { launcherKind(of: game) != nil }
@@ -62,6 +67,18 @@ extension DistillerEngine {
         guard paths.unavailable.isEmpty else { return LauncherSync() }
         var games = library.load()
         var sync = LauncherSync()
+        // Entries listed under something that isn't a launcher (a launcher's game that once lost
+        // its link and was taken for a launcher, copying its siblings beneath it): only library
+        // entries go, never a bottle (they share their launcher's).
+        let launcherIDs = Set(launchers(in: games).map(\.id))
+        for game in games {
+            guard let parent = game.launchedBy?.launcherID, !launcherIDs.contains(parent) else { continue }
+            try? library.remove(id: game.id)
+            removeIcons(for: game)
+            sync.duplicates.append(game)
+        }
+        games.removeAll { game in sync.duplicates.contains { $0.id == game.id } }
+
         for launcher in launchers(in: games) {
             guard let kind = launcherKind(of: launcher),
                   let bottle = try? bottles.bottle(id: launcher.bottleID),
@@ -79,13 +96,22 @@ extension DistillerEngine {
                 if let added = takePendingLauncherGame(gameID: item.gameID, launcherID: launcher.id) {
                     recipe = Self.applying(added, to: recipe, kind: kind, gameID: item.gameID)
                 }
-                let game = Game(
-                    id: "\(launcher.id)-\(kind.rawValue)-\(item.gameID)", title: item.name, bottleID: launcher.bottleID,
-                    recipe: recipe,
-                    launchedBy: LauncherLink(kind: kind, gameID: item.gameID, launcherID: launcher.id,
-                                             program: Self.windowsPath(of: program, root: root, isFolder: false),
-                                             folder: kind == .battlenet ? Self.windowsPath(of: item.folder, root: root) : nil)
-                )
+                let link = LauncherLink(kind: kind, gameID: item.gameID, launcherID: launcher.id,
+                                        program: Self.windowsPath(of: program, root: root, isFolder: false),
+                                        folder: kind == .battlenet ? Self.windowsPath(of: item.folder, root: root) : nil)
+                let id = "\(launcher.id)-\(kind.rawValue)-\(item.gameID)"
+                // The game's own entry that lost its link (saved by a Distiller that doesn't know
+                // it): linked again, keeping its play time, settings and setups.
+                if let index = games.firstIndex(where: { $0.id == id && $0.launchedBy == nil }) {
+                    var relinked = games[index]
+                    relinked.launchedBy = link
+                    relinked.bottleID = launcher.bottleID
+                    try? library.upsert(relinked)
+                    games[index] = relinked
+                    sync.relinked.append(relinked)
+                    continue
+                }
+                let game = Game(id: id, title: item.name, bottleID: launcher.bottleID, recipe: recipe, launchedBy: link)
                 try? library.upsert(game)
                 refreshIcon(for: game)
                 games.append(game)

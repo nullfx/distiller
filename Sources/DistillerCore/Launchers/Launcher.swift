@@ -28,6 +28,16 @@ public enum LauncherKind: String, Codable, CaseIterable, Sendable {
     public static func kind(ofClient exe: String) -> LauncherKind? {
         allCases.first { $0.isClient(exe) }
     }
+
+    /// Whether arguments to a launcher's client start one of its games (Steam's `-applaunch`,
+    /// Battle.net's `--exec=launch`): such an entry is a game, never a launcher, even if it has
+    /// lost its link (an older Distiller, which doesn't know the link, saved the library).
+    public static func launchesGame(_ args: [String]?) -> Bool {
+        (args ?? []).contains { arg in
+            let arg = arg.lowercased()
+            return arg == "-applaunch" || arg.hasPrefix("--exec=launch")
+        }
+    }
 }
 
 /// Which launcher's game a library entry is.
