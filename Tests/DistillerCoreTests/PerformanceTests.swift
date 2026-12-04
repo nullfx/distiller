@@ -133,6 +133,28 @@ final class PerformanceTests: XCTestCase {
         XCTAssertTrue(PlaySettings.isResolution("1920x1080"))
         XCTAssertFalse(PlaySettings.isResolution("1920 x 1080"))
     }
+    func testReadsWineD3DFrameRates() throws {
+        // Games drawing with OpenGL through WineD3D: Wine's fps channel, about every 1.5 s.
+        let line = "0024:trace:fps:wined3d_cs_exec_present 0x7f8a2c01e5a0 @ approx 60.00fps"
+        let batch = try XCTUnwrap(FrameLog.parseWineD3D(Substring(line)))
+        XCTAssertTrue(batch.approximate)
+        XCTAssertEqual(batch.intervals.count, 90, "1.5 s of frames at 60 fps")
+        XCTAssertEqual(batch.intervals.first ?? 0, 1000.0 / 60, accuracy: 0.001)
+        XCTAssertNil(FrameLog.parseWineD3D("0024:trace:fps:x 0x1 @ approx nanfps"))
+        XCTAssertNil(FrameLog.parseWineD3D("0024:warn:d3d:something @ approx 60fps"), "Only the fps channel")
+        XCTAssertEqual(MeasuredLaunch.environment["WINEDEBUG"], "-all,+fps")
+
+        let recorder = PerformanceRecorder()
+        let stream = recorder.stream()
+        recorder.start()
+        stream.append(Data("msync: up and running.\n0024:trace:fps:p 0x1 @ approx 90.00fps\n0024:trace:fps:p 0x1 @ approx 30.00fps\n".utf8))
+        XCTAssertNotNil(recorder.live.fps)
+        let summary = try XCTUnwrap(recorder.stop())
+        XCTAssertEqual(summary.approximate, true)
+        XCTAssertEqual(summary.seconds, 3, accuracy: 0.01)
+        XCTAssertEqual(summary.fpsAverage, 60, accuracy: 0.5, "180 frames in 3 s")
+        XCTAssertNil(PerformanceSummary(intervals: [16.7])?.approximate, "Metal HUD recordings are exact")
+    }
 }
 
 private final class Collected: @unchecked Sendable {
@@ -144,4 +166,5 @@ private final class Collected: @unchecked Sendable {
 
 private final class Clock: @unchecked Sendable {
     var now = Date(timeIntervalSince1970: 1_800_000_000)
+
 }

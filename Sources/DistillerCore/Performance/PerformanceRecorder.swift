@@ -21,9 +21,12 @@ public struct PerformanceSummary: Codable, Equatable, Sendable {
     public var histogram: [Double]
     /// Frames per second for each minute recorded (a last part-minute of 10 s or more counts).
     public var timelineFPS: [Double]
+    /// From WineD3D's frame-rate averages (OpenGL), not each frame's time: the average and
+    /// timeline hold, but the lows and frame times are of 1.5-second averages.
+    public var approximate: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case seconds, frames, histogram
+        case seconds, frames, histogram, approximate
         case fpsAverage = "fps_avg"
         case fps1PercentLow = "fps_1pct_low"
         case fps01PercentLow = "fps_01pct_low"
@@ -34,8 +37,9 @@ public struct PerformanceSummary: Codable, Equatable, Sendable {
     }
 
     /// nil without frames.
-    public init?(intervals: [Double], gpuTimes: [Double] = []) {
+    public init?(intervals: [Double], gpuTimes: [Double] = [], approximate: Bool = false) {
         guard !intervals.isEmpty else { return nil }
+        self.approximate = approximate ? true : nil
         let total = intervals.reduce(0, +)
         guard total > 0 else { return nil }
         let sorted = intervals.sorted()
@@ -105,6 +109,7 @@ public final class PerformanceRecorder: @unchecked Sendable {
         var intervals: [Double] = []
         var gpuTimes: [Double] = []
         var totalMs = 0.0
+        var approximate = false
     }
 
     private let lock = NSLock()
@@ -135,6 +140,7 @@ public final class PerformanceRecorder: @unchecked Sendable {
             recording![key, default: Recording()].intervals += batch.intervals
             recording![key, default: Recording()].gpuTimes += batch.gpuTimes
             recording![key, default: Recording()].totalMs += batch.intervals.reduce(0, +)
+            if batch.approximate { recording![key, default: Recording()].approximate = true }
         }
     }
 
@@ -151,7 +157,7 @@ public final class PerformanceRecorder: @unchecked Sendable {
         defer { lock.unlock() }
         let game = recording?.values.max { $0.intervals.count < $1.intervals.count }
         recording = nil
-        return game.flatMap { PerformanceSummary(intervals: $0.intervals, gpuTimes: $0.gpuTimes) }
+        return game.flatMap { PerformanceSummary(intervals: $0.intervals, gpuTimes: $0.gpuTimes, approximate: $0.approximate) }
     }
 
     public var live: Live {

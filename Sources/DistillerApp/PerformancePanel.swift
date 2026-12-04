@@ -239,7 +239,7 @@ private struct PerformancePanelView: View {
             }
             .font(.callout)
         } else if session.noFramesYet {
-            Text("No frame timings from \(session.game.title) yet. They come from Metal, so they're there when the game draws with D3DMetal, DXMT or DXVK. WineD3D draws with OpenGL and can't be recorded yet.")
+            Text("No frame timings from \(session.game.title) yet. Games drawing with Metal (D3DMetal, DXMT, DXVK) report every second; games drawing with OpenGL through WineD3D (Direct3D 9 and older) report every 1.5 seconds once in play. If nothing arrives, this Wine build doesn't report its frame rate.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -344,6 +344,12 @@ private struct SummaryView: View {
                  + (summary.gpuMsMedian.map { " · GPU \($0.formatted()) ms" } ?? ""))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if summary.approximate == true {
+                Text("From WineD3D's frame rate every 1.5 seconds (the game draws with OpenGL): the average is accurate; the lows are of 1.5-second averages, not single frames.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let hz = display?.refreshHz, summary.fpsAverage >= Double(hz) * 0.9 {
                 Text("Close to the screen's \(hz) Hz: with vsync on, the game can't go faster than the screen.")
                     .font(.caption)
