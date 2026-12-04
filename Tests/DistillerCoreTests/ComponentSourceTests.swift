@@ -444,6 +444,9 @@ final class ComponentSourceTests: XCTestCase {
     /// A minimal 64-bit Mach-O whose load commands load `libraries` and search `rpaths`.
     static func machO(loading libraries: [String], rpaths: [String] = [], executable: Bool = false) -> Data {
         func u32(_ value: UInt32) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        // Fields joined one by one: a long chain of `+` on Data is too much for CI's compiler
+        // to type-check in reasonable time.
+        func words(_ values: [UInt32]) -> Data { values.reduce(into: Data()) { $0 += u32($1) } }
         func padded(_ text: String, after header: Int) -> Data {
             var name = Data(text.utf8) + Data([0])
             while (header + name.count) % 8 != 0 { name.append(0) }
@@ -452,14 +455,16 @@ final class ComponentSourceTests: XCTestCase {
         var commands = Data()
         for library in libraries {
             let name = padded(library, after: 24)
-            commands += u32(0xC) + u32(UInt32(24 + name.count)) + u32(24) + u32(2) + u32(0x10000) + u32(0x10000) + name
+            commands += words([0xC, UInt32(24 + name.count), 24, 2, 0x10000, 0x10000])
+            commands += name
         }
         for path in rpaths {
             let name = padded(path, after: 12)
-            commands += u32(0x8000_001C) + u32(UInt32(12 + name.count)) + u32(12) + name
+            commands += words([0x8000_001C, UInt32(12 + name.count), 12])
+            commands += name
         }
-        let header = u32(0xFEED_FACF) + u32(0x0100_0007) + u32(3) + u32(executable ? 2 : 6) + u32(UInt32(libraries.count + rpaths.count))
-            + u32(UInt32(commands.count)) + u32(0) + u32(0)
+        let fileType: UInt32 = executable ? 2 : 6
+        let header = words([0xFEED_FACF, 0x0100_0007, 3, fileType, UInt32(libraries.count + rpaths.count), UInt32(commands.count), 0, 0])
         return header + commands
     }
 }
