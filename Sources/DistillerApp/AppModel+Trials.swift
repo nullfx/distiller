@@ -1,0 +1,111 @@
+import AppKit
+import Foundation
+import DistillerCore
+
+/// Trying other setups for a game (Workshop ▸ Bottle ▸ Setups): another Wine or graphics layer,
+/// played and recorded beside the game's own, then used or discarded.
+extension AppModel {
+    /// Makes a trial: a copy of the game's bottle opened with the other Wine (or the game's own
+    /// bottle when only the graphics layer changes). If the other Wine can't open the copy, offers
+    /// to install the recipe again into a fresh bottle instead.
+    func createTrial(for game: Game, wine: TrialWine, graphics: GraphicsBackend) {
+        guard let engine else { return }
+        guard running[game.id] == nil else {
+            errorMessage = "Quit \(game.title) before trying another setup."
+            return
+        }
+        Task {
+            busyMessage = "Setting up \(game.title) with \(wine.displayName) and \(graphics.displayName)…"
+            defer { busyMessage = nil; reload() }
+            do {
+                try await engine.createTrial(for: game, wine: wine, graphics: graphics) { message in
+                    Task { @MainActor in self.busyMessage = message }
+                }
+                refreshWorkshopGame(game.id)
+            } catch let failed as TrialCloneFailed {
+                guard askToReinstall(game, failed) else { return }
+                await reinstallTrial(for: game, wine: wine, graphics: graphics)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func askToReinstall(_ game: Game, _ failed: TrialCloneFailed) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "\(failed.wine) couldn't open \(game.title)'s bottle"
+        alert.informativeText = "\(failed.reason)\n\nInstall \(game.title)'s recipe again into a fresh bottle with \(failed.wine)? That runs its installer again; your game's own bottle isn't touched."
+        alert.addButton(withTitle: "Install Again")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func reinstallTrial(for game: Game, wine: TrialWine, graphics: GraphicsBackend) async {
+        guard let engine else { return }
+        let reused = (try? engine.rebuildItems(for: game)) ?? UserSupplied()
+        guard let supplied = await askForUserItems(game.recipe, already: reused) else { return }
+        let temporary = supplied.files.values.filter { $0.path.contains("/distiller-installer-") }
+        defer { temporary.forEach(PageDownloadWindow.removeDownload) }
+        busyMessage = "Installing \(game.title) with \(wine.displayName)…"
+        do {
+            try await engine.createTrial(for: game, wine: wine, graphics: graphics, reinstall: true, supplied: supplied) { message in
+                Task { @MainActor in self.busyMessage = "Installing \(game.title): \(message)" }
+            }
+            refreshWorkshopGame(game.id)
+        } catch is CancellationError {
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func playTrial(_ game: Game, _ trial: GameTrial) {
+        guard let engine else { return }
+        launch(engine.trialGame(game, trial))
+    }
+
+    func recordTrial(_ game: Game, _ trial: GameTrial) {
+        guard let engine else { return }
+        recordPerformance(engine.trialGame(game, trial))
+    }
+
+    func useTrial(_ game: Game, _ trial: GameTrial) {
+        guard let engine else { return }
+        do {
+            try engine.useTrial(game, trial)
+            refreshWorkshopGame(game.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        reload()
+    }
+
+    func discardTrial(_ game: Game, _ trial: GameTrial) {
+        guard let engine else { return }
+        guard running[game.id] == nil else {
+            errorMessage = "Quit \(game.title) before discarding a setup."
+            return
+        }
+        do {
+            try engine.discardTrial(game, trial)
+            refreshWorkshopGame(game.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        reload()
+    }
+
+    /// The best recording (highest average frame rate) of a setup: the game's recordings made
+    /// with that Wine build and graphics layer.
+    func bestResult(for game: Game, wine: String, graphics: GraphicsBackend) -> PerformanceSummary? {
+        guard let engine else { return nil }
+        let layer = graphics == .wined3d ? nil : engine.components.graphicsLayer(graphics)?.id
+        return engine.performanceRecords(for: game.id)
+            .filter { $0.wine == wine && $0.graphics == layer }
+            .map(\.summary)
+            .max { $0.fpsAverage < $1.fpsAverage }
+    }
+
+    private func refreshWorkshopGame(_ id: String) {
+        if gameInWorkshop?.id == id, let updated = try? engine?.library.game(id: id) { gameInWorkshop = updated }
+    }
+}

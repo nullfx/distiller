@@ -123,7 +123,7 @@ public struct PublicInstaller: Codable, Equatable, Sendable {
     }
 }
 
-public struct RunnerRequirement: Codable, Equatable, Sendable {
+public struct RunnerRequirement: Codable, Equatable, Hashable, Sendable {
     /// The Wine family, such as "winehq", "crossover" or "sikarugir" (a published source provides
     /// it), or "any".
     public var family: String
@@ -149,7 +149,7 @@ public struct RunnerRequirement: Codable, Equatable, Sendable {
     }
 }
 
-public struct StackSpec: Codable, Equatable, Sendable {
+public struct StackSpec: Codable, Equatable, Hashable, Sendable {
     public var runner: RunnerRequirement
     public var graphics: GraphicsBackend
     public var sync: SyncMode?

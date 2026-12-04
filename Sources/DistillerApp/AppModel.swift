@@ -431,6 +431,10 @@ final class AppModel {
             if !othersShare, let bottle = try? engine.bottles.bottle(id: game.bottleID) {
                 try engine.bottles.delete(bottle)
             }
+            // Setups being tried have bottles of their own.
+            for trial in game.trials ?? [] where trial.bottleID != game.bottleID {
+                if let bottle = try? engine.bottles.bottle(id: trial.bottleID) { try engine.bottles.delete(bottle) }
+            }
             // A rebuild not yet decided still has the old bottle.
             if let previous = game.rebuild?.previousBottleID, let bottle = try? engine.bottles.bottle(id: previous) {
                 try engine.bottles.delete(bottle)
