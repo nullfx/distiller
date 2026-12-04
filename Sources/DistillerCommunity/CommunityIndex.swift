@@ -1,45 +1,11 @@
 import Foundation
 import DistillerCore
 
-/// ProtonDB-style playability, from best to worst.
-public enum PlayabilityTier: String, Codable, CaseIterable, Sendable, Comparable, Identifiable {
-    case platinum, gold, silver, bronze, borked
-
-    public var id: String { rawValue }
-
-    public var score: Double {
-        switch self {
-        case .platinum: return 4
-        case .gold: return 3
-        case .silver: return 2
-        case .bronze: return 1
-        case .borked: return 0
-        }
-    }
-
-    public init(score: Double) {
-        let rounded = Int(score.rounded())
-        self = PlayabilityTier.allCases.first { Int($0.score) == rounded } ?? .borked
-    }
-
-    public var displayName: String { rawValue.capitalized }
-
-    public var explanation: String {
-        switch self {
-        case .platinum: return "Runs perfectly out of the box"
-        case .gold: return "Runs perfectly with the tweaks in the recipe"
-        case .silver: return "Playable, with minor issues"
-        case .bronze: return "Runs, with major issues"
-        case .borked: return "Doesn't run"
-        }
-    }
-
-    public static func < (lhs: PlayabilityTier, rhs: PlayabilityTier) -> Bool { lhs.score < rhs.score }
-}
-
 /// The shape of `index.json`, as written by `scripts/build_index.py` in distiller-recipes.
 /// Schema 2 added each game's details (from `games/<slug>.yaml`), a summary across its
-/// recipes, and `detail` (the path of `games/<slug>.json`). Schema 1 files still decode.
+/// recipes, and `detail` (the path of `games/<slug>.json`). Schema 3 scores reports 0–100
+/// (`rating`) with the players' stars, instead of medal tiers. Older files still decode
+/// (without scores).
 public struct CommunityIndex: Codable, Equatable, Sendable {
     public var schema: Int
     public var generatedAt: String
@@ -124,27 +90,38 @@ public struct IndexRecipe: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// What a recipe's (or game's) reports add up to: the average report score from 0 to 100
+/// (`rating`; `ReportScore`), the players' average stars, how many reports and how many were
+/// measured, and the median measured frame rate. Scores show from the first report.
 public struct ReportSummary: Codable, Equatable, Sendable {
     public var reports: Int
-    /// Mean tier score from 0 (borked) to 4 (platinum). Absent when there are no reports.
-    public var score: Double?
-    public var tier: PlayabilityTier?
+    public var measuredReports: Int?
+    public var rating: Double?
+    public var stars: Double?
     public var medianFPS: Double?
 
     enum CodingKeys: String, CodingKey {
-        case reports, score, tier
+        case reports, rating, stars
+        case measuredReports = "measured_reports"
         case medianFPS = "median_fps"
+    }
+
+    public init(reports: Int, measuredReports: Int? = nil, rating: Double? = nil, stars: Double? = nil, medianFPS: Double? = nil) {
+        self.reports = reports
+        self.measuredReports = measuredReports
+        self.rating = rating
+        self.stars = stars
+        self.medianFPS = medianFPS
     }
 }
 
 public struct RankedRecipe: Identifiable, Sendable {
     public var recipe: IndexRecipe
-    /// Weighted score from 0 to 4, or nil without any reports.
-    public var score: Double?
+    /// Weighted score from 0 to 100, or nil without any reports.
+    public var rating: Double?
     /// Plain-language basis for the score, such as "3 reports from Macs like yours".
     public var evidence: String
     public var id: String { recipe.id }
-    public var tier: PlayabilityTier? { score.map(PlayabilityTier.init(score:)) }
 }
 
 /// Ranks a game's recipes for one Mac. Reports from the exact hardware key count fully,
@@ -157,7 +134,7 @@ public enum RecipeRanker {
             var exact = 0
             var sameFamily = 0
             for (key, summary) in recipe.byHardware {
-                guard let score = summary.score, summary.reports > 0 else { continue }
+                guard let score = summary.rating, summary.reports > 0 else { continue }
                 let weight: Double
                 if key == hardware.hardwareKey {
                     weight = 1
@@ -181,8 +158,8 @@ public enum RecipeRanker {
             } else {
                 evidence = "No reports yet"
             }
-            return RankedRecipe(recipe: recipe, score: totalWeight > 0 ? weightedScore / totalWeight : nil, evidence: evidence)
+            return RankedRecipe(recipe: recipe, rating: totalWeight > 0 ? weightedScore / totalWeight : nil, evidence: evidence)
         }
-        .sorted { ($0.score ?? -1) > ($1.score ?? -1) }
+        .sorted { ($0.rating ?? -1) > ($1.rating ?? -1) }
     }
 }

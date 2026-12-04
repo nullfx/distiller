@@ -1,6 +1,6 @@
 {
-  "schema": 2,
-  "generated_at": "2026-11-07T22:31:32Z",
+  "schema": 3,
+  "generated_at": "2026-12-04T06:00:21Z",
   "repository": "https://github.com/nullfx/distiller-recipes",
   "games": [
     {
@@ -24,22 +24,25 @@
           "runner_family": "crossover",
           "summary": {
             "reports": 3,
-            "score": 3,
-            "tier": "gold",
-            "median_fps": 58
+            "measured_reports": 2,
+            "rating": 73.4,
+            "stars": 3.67,
+            "median_fps": 41.2
           },
           "by_hardware": {
             "M1-Base-8gpu-8gb-macos26": {
               "reports": 1,
-              "score": 2,
-              "tier": "silver",
-              "median_fps": 34
+              "measured_reports": 1,
+              "rating": 33.2,
+              "stars": 2,
+              "median_fps": 24.0
             },
             "M3-Pro-18gpu-18gb-macos27": {
               "reports": 2,
-              "score": 3.5,
-              "tier": "platinum",
-              "median_fps": 59.0
+              "measured_reports": 1,
+              "rating": 93.5,
+              "stars": 4.5,
+              "median_fps": 58.4
             }
           },
           "name": "D3DMetal, default settings",
@@ -55,16 +58,18 @@
           "runner_family": "any",
           "summary": {
             "reports": 1,
-            "score": 3,
-            "tier": "gold",
-            "median_fps": 30
+            "measured_reports": 1,
+            "rating": 58.3,
+            "stars": 3,
+            "median_fps": 30.0
           },
           "by_hardware": {
             "M1-Base-8gpu-8gb-macos26": {
               "reports": 1,
-              "score": 3,
-              "tier": "gold",
-              "median_fps": 30
+              "measured_reports": 1,
+              "rating": 58.3,
+              "stars": 3,
+              "median_fps": 30.0
             }
           },
           "name": "DXMT for 8 GB Macs",
@@ -73,15 +78,16 @@
       ],
       "summary": {
         "reports": 4,
-        "score": 3,
-        "tier": "gold",
-        "median_fps": 46.0
+        "measured_reports": 3,
+        "rating": 69.6,
+        "stars": 3.5,
+        "median_fps": 30.0
       },
       "graphics": [
         "d3dmetal",
         "dxmt"
       ],
-      "updated": "2026-11-01"
+      "updated": "2026-11-05"
     },
     {
       "slug": "example-legacy-dx9-game",
@@ -101,15 +107,17 @@
           "runner_family": "any",
           "summary": {
             "reports": 1,
-            "score": 1,
-            "tier": "bronze",
+            "measured_reports": 0,
+            "rating": 70.0,
+            "stars": 2,
             "median_fps": null
           },
           "by_hardware": {
             "M2-Max-30gpu-32gb-macos27": {
               "reports": 1,
-              "score": 1,
-              "tier": "bronze",
+              "measured_reports": 0,
+              "rating": 70.0,
+              "stars": 2,
               "median_fps": null
             }
           },
@@ -118,14 +126,115 @@
       ],
       "summary": {
         "reports": 1,
-        "score": 1,
-        "tier": "bronze",
+        "measured_reports": 0,
+        "rating": 70.0,
+        "stars": 2,
         "median_fps": null
       },
       "graphics": [
         "wined3d"
       ],
-      "updated": "2026-10-30"
+      "updated": "2026-11-04"
+    },
+    {
+      "slug": "guild-wars",
+      "title": "Guild Wars",
+      "publisher": "ArenaNet",
+      "developer": "ArenaNet / NCSoft",
+      "release_year": 2005,
+      "genres": [
+        "mmo",
+        "rpg"
+      ],
+      "description": "Guild Wars is a fantasy online RPG where players explore Tyria, complete campaigns, customize heroes with skills, and battle cooperatively or competitively.",
+      "website": "https://guildwars.com",
+      "installer": {
+        "url": "https://cloudfront.guildwars2.com/client/GwSetup.exe"
+      },
+      "detail": "games/guild-wars.json",
+      "icon": "media/guild-wars/icon.png",
+      "recipes": [
+        {
+          "id": "dxvk",
+          "path": "recipes/guild-wars/dxvk.yaml",
+          "graphics": "dxvk",
+          "runner_family": "winehq",
+          "summary": {
+            "reports": 0,
+            "measured_reports": 0,
+            "rating": null,
+            "stars": null,
+            "median_fps": null
+          },
+          "by_hardware": {},
+          "screenshots": [
+            "media/guild-wars/dxvk/1.jpg",
+            "media/guild-wars/dxvk/2.jpg",
+            "media/guild-wars/dxvk/3.jpg"
+          ]
+        }
+      ],
+      "summary": {
+        "reports": 0,
+        "measured_reports": 0,
+        "rating": null,
+        "stars": null,
+        "median_fps": null
+      },
+      "graphics": [
+        "dxvk"
+      ],
+      "updated": null
+    },
+    {
+      "slug": "guild-wars-2",
+      "title": "Guild Wars 2",
+      "publisher": "ArenaNet",
+      "developer": "ArenaNet / NCSoft",
+      "release_year": 2012,
+      "genres": [
+        "mmo"
+      ],
+      "description": "Guild Wars 2 is an online role-playing game with fast-paced action combat, a rich and detailed universe of stories, awe-inspiring landscapes to explore, two challenging player vs. player modes—and no subscription fees!",
+      "website": "https://guildwars2.com",
+      "installer": {
+        "url": "https://cloudfront.guildwars2.com/client/branches/Gw2Setup-64.exe"
+      },
+      "detail": "games/guild-wars-2.json",
+      "icon": "media/guild-wars-2/icon.png",
+      "recipes": [
+        {
+          "id": "dxvk",
+          "path": "recipes/guild-wars-2/dxvk.yaml",
+          "graphics": "dxvk",
+          "runner_family": "winehq",
+          "summary": {
+            "reports": 0,
+            "measured_reports": 0,
+            "rating": null,
+            "stars": null,
+            "median_fps": null
+          },
+          "by_hardware": {},
+          "name": "Guild Wars 2",
+          "screenshots": [
+            "media/guild-wars-2/dxvk/1.jpg",
+            "media/guild-wars-2/dxvk/2.jpg",
+            "media/guild-wars-2/dxvk/3.jpg"
+          ]
+        }
+      ],
+      "summary": {
+        "reports": 0,
+        "measured_reports": 0,
+        "rating": null,
+        "stars": null,
+        "median_fps": null
+      },
+      "graphics": [
+        "dxvk"
+      ],
+      "updated": null
     }
   ]
 }

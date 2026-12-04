@@ -2,23 +2,6 @@ import Foundation
 import Yams
 import DistillerCore
 
-/// A compatibility report sent alongside a recipe, in the format of `schema/report.schema.json`.
-public struct ReportDraft: Equatable, Sendable {
-    public var tier: PlayabilityTier
-    public var averageFPS: Double?
-    public var notes: String
-    public var wineVersion: String?
-    public var graphicsVersion: String?
-
-    public init(tier: PlayabilityTier, averageFPS: Double? = nil, notes: String = "", wineVersion: String? = nil, graphicsVersion: String? = nil) {
-        self.tier = tier
-        self.averageFPS = averageFPS
-        self.notes = notes
-        self.wineVersion = wineVersion
-        self.graphicsVersion = graphicsVersion
-    }
-}
-
 /// One problem found before submitting. Errors block the submission; warnings don't.
 public struct SubmissionIssue: Equatable, Sendable, Identifiable {
     public enum Severity: String, Sendable { case error, warning }
@@ -75,31 +58,6 @@ public enum SubmissionPlan {
         "# \(recipe.game.title): \(recipe.name ?? recipe.id). Submitted from Distiller.\n" + (try RecipeLoader.encode(recipe))
     }
 
-    public static func reportYAML(_ report: ReportDraft, recipe: Recipe, hardware: HardwareProfile, date: Date) throws -> String {
-        let file = ReportFile(
-            schema: 1,
-            game: recipe.game.slug,
-            recipe: recipe.id,
-            tier: report.tier.rawValue,
-            // Whole frames: Yams writes some doubles as "6e+1", which YAML 1.1 readers take as text.
-            fpsAvg: report.averageFPS.flatMap { $0.isFinite && $0 >= 0 && $0 <= 1000 ? Int($0.rounded()) : nil },
-            hardware: .init(
-                chip: String(hardware.chip.prefix(60)),
-                chipFamily: hardware.chipFamily,
-                chipTier: hardware.chipTier,
-                gpuCores: hardware.gpuCores,
-                memoryGB: hardware.memoryGB,
-                macos: hardware.macOS,
-                rosetta: hardware.rosetta
-            ),
-            components: (report.wineVersion == nil && report.graphicsVersion == nil)
-                ? nil : .init(wine: report.wineVersion, graphics: report.graphicsVersion),
-            date: dayStamp(date),
-            notes: report.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : String(report.notes.prefix(2000))
-        )
-        return try YAMLEncoder().encode(file)
-    }
-
     public static func pullRequestTitle(_ recipe: Recipe, isUpdate: Bool) -> String {
         "\(isUpdate ? "Update" : "Add") recipe: \(recipe.game.title) (\(recipe.id))"
     }
@@ -115,7 +73,8 @@ public enum SubmissionPlan {
             "- Made on: \(hardware.summary)",
         ]
         if let report {
-            lines.append("- Includes a compatibility report: **\(report.tier.displayName)**\(report.averageFPS.map { ", about \(Int($0.rounded())) FPS" } ?? "")")
+            let measured = report.measured.map { ", measured \(Int($0.fpsAverage.rounded())) FPS average" } ?? ", not measured"
+            lines.append("- Includes a report: **\(report.stars) of 5 stars**\(report.crashed ? ", crashed" : "")\(measured), scoring \(Int(report.score.rounded()))")
         }
         if !media.screenshots.isEmpty {
             let paths = media.screenshots.indices.map { "`\(screenshotPath(recipe, number: $0 + 1))`" }
@@ -197,46 +156,6 @@ public enum SubmissionPlan {
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
-    }
-}
-
-/// The report file format. Field order matches the schema's examples.
-struct ReportFile: Encodable {
-    var schema: Int
-    var game: String
-    var recipe: String
-    var tier: String
-    var fpsAvg: Int?
-    var hardware: Hardware
-    var components: Components?
-    var date: String
-    var notes: String?
-
-    struct Hardware: Encodable {
-        var chip: String
-        var chipFamily: String
-        var chipTier: String
-        var gpuCores: Int?
-        var memoryGB: Int
-        var macos: String
-        var rosetta: Bool
-        enum CodingKeys: String, CodingKey {
-            case chip, macos, rosetta
-            case chipFamily = "chip_family"
-            case chipTier = "chip_tier"
-            case gpuCores = "gpu_cores"
-            case memoryGB = "memory_gb"
-        }
-    }
-
-    struct Components: Encodable {
-        var wine: String?
-        var graphics: String?
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case schema, game, recipe, tier, hardware, components, date, notes
-        case fpsAvg = "fps_avg"
     }
 }
 

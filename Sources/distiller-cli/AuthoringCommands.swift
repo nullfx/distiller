@@ -321,11 +321,14 @@ struct RecipeSubmit: AsyncParsableCommand {
     @Argument(help: "The game ID, from 'distiller games'.")
     var game: String
 
-    @Option(help: "Include a report: platinum, gold, silver, bronze or borked.")
-    var tier: PlayabilityTier?
+    @Option(help: "Include a report: your rating of how it was to play, 1 to 5 stars.")
+    var stars: Int?
 
-    @Option(help: "Average frames per second, for the report.")
-    var fps: Double?
+    @Flag(help: "For the report: the game crashed or had to be quit.")
+    var crashed = false
+
+    @Flag(help: "For the report: leave out the latest recorded session (Record Performance), so it isn't measured.")
+    var unmeasured = false
 
     @Option(help: "Notes for the report.")
     var notes: String = ""
@@ -358,13 +361,9 @@ struct RecipeSubmit: AsyncParsableCommand {
         guard let token = KeychainTokenStore().load() else { throw GitHubError.notSignedIn }
 
         var report: ReportDraft?
-        if let tier {
-            let stack = try? engine.selectStack(for: entry)
-            report = ReportDraft(
-                tier: tier, averageFPS: fps, notes: notes,
-                wineVersion: stack.map { $0.wine.manifest.composedFrom?.first ?? $0.wine.id },
-                graphicsVersion: stack?.graphics?.id
-            )
+        if let stars {
+            guard (1...5).contains(stars) else { throw ValidationError("--stars is 1 to 5.") }
+            report = reportDraft(for: entry, engine: engine, stars: stars, crashed: crashed, notes: notes, measured: !unmeasured)
         }
         guard let recipe = CommunityCheck.recipeToSubmit(for: entry) else { throw ExitCode(1) }
         let submitter = RecipeSubmitter(repository: repository, token: token)
@@ -436,4 +435,16 @@ struct GitHubCommand: AsyncParsableCommand {
             print("Signed in as \(try await GitHubAPI(token: token).currentUser().login).")
         }
     }
+}
+
+/// A report for `game`: the rating and crash given, the game's current Wine and graphics
+/// layer, and (when `measured`) its latest recorded session that counts as measured.
+func reportDraft(for game: Game, engine: DistillerEngine, stars: Int, crashed: Bool, notes: String, measured: Bool) -> ReportDraft {
+    let stack = try? engine.selectStack(for: game)
+    let recording = measured
+        ? engine.performanceRecords(for: game.id).filter(ReportDraft.isMeasured).max { $0.recordedAt < $1.recordedAt }
+        : nil
+    return ReportDraft(stars: stars, crashed: crashed, recording: recording, notes: notes,
+                       wineVersion: stack.map { $0.wine.manifest.composedFrom?.first ?? $0.wine.id },
+                       graphicsVersion: stack?.graphics?.id)
 }

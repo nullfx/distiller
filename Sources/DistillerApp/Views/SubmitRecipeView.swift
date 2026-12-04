@@ -11,8 +11,10 @@ struct SubmitRecipeView: View {
     let gameID: String
 
     @State private var includeReport = true
-    @State private var tier: PlayabilityTier = .gold
-    @State private var fpsText = ""
+    @State private var stars = 4
+    @State private var crashed = false
+    @State private var recordingID: String?
+    @State private var choseRecording = false
     @State private var reportNotes = ""
     @State private var confirmsOwnership = false
     /// Shared recipes are MIT-licensed by default, like the rest of the repository.
@@ -192,20 +194,18 @@ struct SubmitRecipeView: View {
         Section {
             Toggle("Include a report of how it ran on this Mac", isOn: $includeReport)
             if includeReport {
-                Picker("How did it run?", selection: $tier) {
-                    ForEach(PlayabilityTier.allCases) { tier in
-                        Text("\(tier.displayName): \(tier.explanation)").tag(tier)
-                    }
+                if let game = model.games.first(where: { $0.id == gameID }) {
+                    ReportFields(game: game, stars: $stars, crashed: $crashed, recordingID: $recordingID, notes: $reportNotes)
+                        .onAppear {
+                            if !choseRecording { recordingID = ReportFields.latestRecordingID(for: game, engine: model.engine); choseRecording = true }
+                        }
                 }
-                TextField("Average FPS (optional)", text: $fpsText)
-                TextField("Notes about this Mac (optional)", text: $reportNotes, axis: .vertical)
-                    .lineLimit(2...4)
             }
         } header: {
-            Text("Compatibility report")
+            Text("Report")
         } footer: {
             if let hardware = model.hardware {
-                Footnote("The report includes \(hardware.summary), and nothing else about you.")
+                Footnote("The report includes \(hardware.summary), the Wine build and graphics layer, and the session you chose, and nothing else about you. It's scored 0 to 100 from the measured frame rates, crashes and your rating.")
             }
         }
     }
@@ -285,13 +285,9 @@ struct SubmitRecipeView: View {
         var report: ReportDraft?
         if includeReport {
             let versions = model.componentVersions(for: game)
-            report = ReportDraft(
-                tier: tier,
-                averageFPS: Double(fpsText.trimmingCharacters(in: .whitespaces)),
-                notes: reportNotes,
-                wineVersion: versions.wine,
-                graphicsVersion: versions.graphics
-            )
+            let recording = model.engine?.performanceRecords(for: game.id).first { $0.id == recordingID }
+            report = ReportDraft(stars: stars, crashed: crashed, recording: recording, notes: reportNotes,
+                                 wineVersion: versions.wine, graphicsVersion: versions.graphics)
         }
         isSubmitting = true
         Task {

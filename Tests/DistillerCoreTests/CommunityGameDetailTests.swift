@@ -13,9 +13,13 @@ final class CommunityGameDetailTests: XCTestCase {
         XCTAssertEqual(recipe.recipe?.stack.graphics, .d3dmetal)
         XCTAssertEqual(recipe.reports.count, 3)
         let report = try XCTUnwrap(recipe.reports.first)
-        XCTAssertEqual(report.tier, .gold)
-        XCTAssertEqual(report.fpsAverage, 58)
-        XCTAssertEqual(report.hardwareKey, "M3-Pro-18gpu-18gb-macos27")
+        XCTAssertEqual(report.stars, 2, "Newest first: the M1 report that crashed")
+        XCTAssertEqual(report.crashed, true)
+        XCTAssertEqual(report.score, 33.2)
+        XCTAssertEqual(report.fpsAverage, 24)
+        let unmeasured = try XCTUnwrap(recipe.reports.first { $0.stars == 4 })
+        XCTAssertFalse(unmeasured.isMeasured)
+        XCTAssertEqual(report.hardwareKey, "M1-Base-8gpu-8gb-macos26")
         XCTAssertEqual(report.notes, "Example only.")
         XCTAssertNotNil(detail.recipe("dxmt-low-memory")?.recipe)
     }
@@ -24,14 +28,14 @@ final class CommunityGameDetailTests: XCTestCase {
         let json = #"""
         {"slug":"a-game","title":"A Game","recipes":[
           {"id":"good","path":"recipes/a-game/good.yaml","recipe":{"nonsense":true},
-           "reports":[{"tier":"mythic","date":"2026-11-01"},{"tier":"silver","fps_avg":"fast"},42]}
+           "reports":[{"stars":"many","date":"2026-11-01"},{"stars":3,"measured":{"fps_avg":"fast"}},42]}
         ]}
         """#
         let recipe = try XCTUnwrap(JSONDecoder().decode(CommunityGameDetail.self, from: Data(json.utf8)).recipe("good"))
         XCTAssertNil(recipe.recipe, "A recipe that doesn't decode is left out, not the page")
         XCTAssertEqual(recipe.reports.count, 2)
-        XCTAssertNil(recipe.reports[0].tier, "Unknown ratings are shown as unrated")
-        XCTAssertEqual(recipe.reports[1].tier, .silver)
+        XCTAssertNil(recipe.reports[0].stars, "Odd ratings are shown as unrated")
+        XCTAssertEqual(recipe.reports[1].stars, 3)
         XCTAssertNil(recipe.reports[1].fpsAverage)
     }
 

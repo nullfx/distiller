@@ -13,12 +13,10 @@
   --shadow: 0 1px 2px rgba(60, 35, 15, 0.06), 0 6px 18px rgba(60, 35, 15, 0.06);
   --radius: 12px;
   --gutter: clamp(16px, 4vw, 32px);
-  --tier-platinum: #6c7a89;
-  --tier-gold: #b8860b;
-  --tier-silver: #8a8f96;
-  --tier-bronze: #a0612f;
-  --tier-borked: #b23a3a;
-  --tier-none: #8b837c;
+  --score-high: #2f8a3e;
+  --score-mid: #a8780a;
+  --score-low: #b5582a;
+  --score-none: #8b837c;
   --code-bg: #fdfbf9;
   --code-key: #9a4a17;
   --code-string: #2f6b3a;
@@ -41,11 +39,9 @@
     --copper-strong: #f0a46f;
     --copper-soft: #3a2619;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.25);
-    --tier-platinum: #a9b7c6;
-    --tier-gold: #e0b443;
-    --tier-silver: #b9bec5;
-    --tier-bronze: #d08a52;
-    --tier-borked: #e06666;
+    --score-high: #6cc47a;
+    --score-mid: #e0b443;
+    --score-low: #e08a5a;
     --code-bg: #1a1715;
     --code-key: #f0a46f;
     --code-string: #9fd39d;
@@ -113,14 +109,13 @@ pre code { background: none; padding: 0; }
 .button.small { padding: 6px 12px; font-size: 0.9rem; box-shadow: none; }
 .button-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; background: var(--bg-sunk); color: var(--text-muted); font-size: 0.8rem; font-weight: 550; }
-.tier { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; font-size: 0.85rem; }
-.tier::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
-.tier-platinum { color: var(--tier-platinum); }
-.tier-gold { color: var(--tier-gold); }
-.tier-silver { color: var(--tier-silver); }
-.tier-bronze { color: var(--tier-bronze); }
-.tier-borked { color: var(--tier-borked); }
-.tier-none { color: var(--tier-none); }
+.score { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.score::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.score-high { color: var(--score-high); }
+.score-mid { color: var(--score-mid); }
+.score-low { color: var(--score-low); }
+.score-none { color: var(--score-none); }
+.report-score { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* Home */
 .hero { padding: clamp(28px, 5vw, 56px) 0 48px; }
