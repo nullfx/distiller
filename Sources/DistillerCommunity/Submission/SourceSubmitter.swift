@@ -29,14 +29,23 @@ extension RecipeSubmitter {
         return attempt <= 1 ? base : "\(base)-\(attempt)"
     }
 
+    static func describeWatch(_ watch: ComponentSource.Watch) -> String {
+        if let release = watch.githubRelease { return "github.com/\(release.repository) releases, files matching `\(release.asset)`" }
+        if let tag = watch.githubTag { return "github.com/\(tag.repository) tags matching `\(tag.tag)`" }
+        if let cask = watch.homebrew?.cask { return "Homebrew cask `\(cask)`" }
+        if let formula = watch.homebrew?.formula { return "Homebrew formula `\(formula)`" }
+        return "not given"
+    }
+
     public static func sourcePullRequestBody(_ source: ComponentSource, notes: SourceCheckNotes?) -> String {
         var lines = [
             "## What this changes",
             "",
-            "Adds the source for \(source.kind == .wine ? "the Wine build" : "the graphics layer") **\(source.name)** (`\(source.tag)`), submitted from Distiller, so recipes can name it.",
+            "Adds the source for \(source.kind == .wine ? "the Wine build" : source.kind == .graphics ? "the graphics layer" : "winetricks") **\(source.name)** (`\(source.tag)`), submitted from Distiller, so recipes can name it.",
             "",
             "- Publisher: \(source.publisher) (\(source.homepage))",
-            "- Downloads: github.com/\(source.get.githubRelease.repository) releases, files matching `\(source.get.githubRelease.asset)`",
+            "- New versions: \(RecipeSubmitter.describeWatch(source.watch))",
+            "- Versions listed: \(source.versions.isEmpty ? "none yet (the Update components workflow adds them)" : source.versions.map(\.version).joined(separator: ", "))",
             "- Licence: \(source.license)",
         ]
         if source.kind == .wine { lines.append("- Family: `\(source.family)`") }

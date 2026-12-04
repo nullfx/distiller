@@ -76,8 +76,8 @@ public struct EnvironmentReport: Equatable, Sendable {
     public func status(_ item: SetupItem) -> SetupStatus? { items.first { $0.item == item } }
 }
 
-/// Where the assistant downloads Wine from. Builds come from GitHub releases; the release's
-/// own SHA-256 digest is checked when GitHub provides one.
+/// The Wine builds the setup assistant offers. What to download (address and SHA-256) comes
+/// from their published sources (`ComponentSources`), by `id`.
 public struct WineSource: Identifiable, Hashable, Sendable {
     public var id: String
     public var displayName: String
@@ -93,7 +93,7 @@ public struct WineSource: Identifiable, Hashable, Sendable {
         id: "wine-staging",
         displayName: "Wine Staging",
         repository: "Gcenx/macOS_Wine_builds",
-        assetPattern: #"^wine-staging-([0-9][0-9.]*)-osx64\.tar\.xz$"#,
+        assetPattern: #"^wine-staging-([0-9][0-9.]*)-(?:osx64|macos-x64)\.tar\.xz$"#,
         family: "winehq",
         arch: .x86_64,
         summary: "Recent Wine with extra game fixes, built for macOS by Gcenx. Recommended."
@@ -103,7 +103,7 @@ public struct WineSource: Identifiable, Hashable, Sendable {
         id: "wine-devel",
         displayName: "Wine Devel",
         repository: "Gcenx/macOS_Wine_builds",
-        assetPattern: #"^wine-devel-([0-9][0-9.]*)-osx64\.tar\.xz$"#,
+        assetPattern: #"^wine-devel-([0-9][0-9.]*)-(?:osx64|macos-x64)\.tar\.xz$"#,
         family: "winehq",
         arch: .x86_64,
         summary: "The latest WineHQ development release, built for macOS by Gcenx."
@@ -285,31 +285,23 @@ public final class EnvironmentSetup: @unchecked Sendable {
 
     // MARK: Wine
 
-    public func latestRelease(of source: WineSource) async throws -> WineRelease {
-        let asset = try await latestAsset(repository: source.repository, pattern: source.assetPattern, name: source.displayName)
-        return WineRelease(
-            source: source, version: asset.version, assetName: asset.name,
-            downloadURL: asset.url, sha256: asset.sha256, size: asset.size
-        )
+    /// The version of a published source Distiller installs when nothing pins one (the newest
+    /// listed without a problem). From the catalogue: no request to GitHub.
+    func listedVersion(tag: String, name: String) throws -> (source: ComponentSource, version: ComponentSource.Version) {
+        guard let source = engine.componentSources.source(tag: tag) else {
+            throw DistillerError.setupFailed("Distiller has no source for \(name).")
+        }
+        guard let version = Self.versionToInstall(of: source) else {
+            throw DistillerError.setupFailed("The source for \(name) lists no version Distiller can install yet.")
+        }
+        return (source, version)
     }
 
-    /// The newest non-prerelease asset in `repository` whose name matches `pattern`.
-    func latestAsset(repository: String, pattern: String, name: String) async throws
-        -> (version: String, name: String, url: URL, sha256: String?, size: Int64?)
-    {
-        let url = URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=15")!
-        let releases = try await getJSON([GitHubRelease].self, from: url)
-        let regex = try NSRegularExpression(pattern: pattern)
-        for release in releases where !release.draft && !release.prerelease {
-            for asset in release.assets {
-                guard let version = Self.version(in: asset.name, matching: regex),
-                      let download = URL(string: asset.browserDownloadURL),
-                      download.scheme == "https" else { continue }
-                let digest = asset.digest.flatMap { $0.hasPrefix("sha256:") ? String($0.dropFirst(7)) : nil }
-                return (version, asset.name, download, digest, asset.size)
-            }
-        }
-        throw DistillerError.setupFailed("No \(name) download was found on github.com/\(repository).")
+    public func latestRelease(of source: WineSource) async throws -> WineRelease {
+        let listed = try listedVersion(tag: source.id, name: source.displayName)
+        guard let url = listed.version.downloadURL else { throw DistillerError.setupFailed("\(source.displayName) has no https download.") }
+        return WineRelease(source: source, version: listed.version.version, assetName: listed.version.fileName,
+                           downloadURL: url, sha256: listed.version.sha256, size: nil)
     }
 
     static func version(in assetName: String, matching regex: NSRegularExpression) -> String? {
@@ -322,11 +314,10 @@ public final class EnvironmentSetup: @unchecked Sendable {
     // MARK: Graphics layers (DXMT, DXVK)
 
     public func latestRelease(of source: GraphicsLayerSource) async throws -> GraphicsLayerRelease {
-        let asset = try await latestAsset(repository: source.repository, pattern: source.assetPattern, name: source.displayName)
-        return GraphicsLayerRelease(
-            source: source, version: asset.version, assetName: asset.name,
-            downloadURL: asset.url, sha256: asset.sha256, size: asset.size
-        )
+        let listed = try listedVersion(tag: source.id, name: source.displayName)
+        guard let url = listed.version.downloadURL else { throw DistillerError.setupFailed("\(source.displayName) has no https download.") }
+        return GraphicsLayerRelease(source: source, version: listed.version.version, assetName: listed.version.fileName,
+                                    downloadURL: url, sha256: listed.version.sha256, size: nil)
     }
 
     /// Downloads a graphics layer, checks its digest, and installs it so `StackComposer` can
@@ -435,36 +426,26 @@ public final class EnvironmentSetup: @unchecked Sendable {
 
     // MARK: Winetricks
 
-    /// The latest winetricks release's tag (its version, such as "20260125").
+    /// The newest winetricks version the catalogue lists (such as "20260125").
     public func latestWinetricksVersion() async throws -> String {
-        let latest = URL(string: "https://api.github.com/repos/Winetricks/winetricks/releases/latest")!
-        let tag = try await getJSON(GitHubRelease.self, from: latest).tagName
-        guard tag.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else {
-            throw DistillerError.setupFailed("The latest winetricks release has an unexpected name, \(tag).")
-        }
-        return tag
+        guard let source = engine.componentSources.winetricks else { throw DistillerError.setupFailed("Distiller has no source for winetricks.") }
+        return try listedVersion(tag: source.tag, name: "winetricks").version.version
     }
 
-    /// Installs winetricks `version` (a release tag), or the latest release.
+    /// Installs winetricks `version` (one the catalogue lists), or the newest.
     @discardableResult
     public func installWinetricks(version: String? = nil) async throws -> InstalledComponent {
-        try engine.paths.requireAvailable(.wine)
-        let tag: String
-        if let version { tag = version } else { tag = try await latestWinetricksVersion() }
-        guard tag.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil,
-              let script = URL(string: "https://raw.githubusercontent.com/Winetricks/winetricks/\(tag)/src/winetricks") else {
-            throw DistillerError.setupFailed("The winetricks release has an unexpected name, \(tag).")
+        guard let source = engine.componentSources.winetricks else { throw DistillerError.setupFailed("Distiller has no source for winetricks.") }
+        let listed: ComponentSource.Version
+        if let version {
+            guard let entry = source.listedVersion(version) else {
+                throw DistillerError.setupFailed("winetricks \(version) isn't listed in its source, so Distiller can't check the download.")
+            }
+            listed = entry
+        } else {
+            listed = try listedVersion(tag: source.tag, name: "winetricks").version
         }
-        let staging = engine.paths.components.appendingPathComponent(".download-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: staging) }
-        let file = staging.appendingPathComponent("winetricks")
-        let sha = try await Downloader.download(script, to: file, session: session)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
-        let manifest = ComponentManifest(
-            id: "winetricks", kind: .winetricks, version: tag, displayName: "winetricks \(tag)", arch: .universal,
-            executable: "winetricks", license: "LGPL-2.1-or-later", source: script.absoluteString, sha256: sha
-        )
-        return try engine.components.importDirectory(staging, manifest: manifest)
+        return try await install(source, version: listed).component
     }
 
     // MARK: cabextract

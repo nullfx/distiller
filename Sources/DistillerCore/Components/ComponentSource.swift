@@ -1,20 +1,25 @@
 import Foundation
 import Yams
 
-/// Where a component a recipe names by tag comes from, how it's verified and installed, and
-/// what it provides: one reviewed file per tag (`components/<kind>/<tag>.yaml` in the
-/// community repository), the same way recipes are shared. Recipes name Wine builds by tag
-/// (`stack.runner.family`); a tag Distiller doesn't know can be described by the player, checked,
-/// installed and submitted (`SourceInstaller`, the app's Add a Source flow).
+/// Where a Wine build, graphics layer or winetricks comes from, and the exact versions Distiller
+/// may download: one reviewed file per source (`components/<kind>/<tag>.yaml` in the community
+/// repository, published as `components.json`), the same way recipes are shared. Recipes name Wine
+/// builds by family (`stack.runner.family`, such as winehq, crossover or sikarugir), optionally
+/// pinning a source and version; a family has one recommended source.
+///
+/// `versions` lists each downloadable version with its address and SHA-256, so Distiller never
+/// asks GitHub or Homebrew for anything: the community repository's Update components workflow
+/// finds new versions where `watch` says and proposes them as pull requests. A source the player
+/// describes on this Mac (Add a Source) has no versions yet; Distiller lists the watched GitHub
+/// release's files for them to choose one, with GitHub's checksum.
 ///
 /// A source is native code that runs on players' Macs, so its rules are stricter than a
-/// recipe's: downloaded from its publisher only (a GitHub release), verified by the checksum
-/// GitHub publishes for the file, complete (anything it needs comes from its download or from
-/// another source, `librariesFrom`), its licence declared, and, when it ships D3DMetal, labelled
-/// (`containsD3DMetal`) so players see it before downloading.
+/// recipe's: downloaded from its publisher only, verified by its checksum, complete (anything it
+/// needs comes from its download or from another source, `librariesFrom`), its licence declared,
+/// and, when it ships D3DMetal, labelled (`containsD3DMetal`) so players see it before downloading.
 public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
-        case wine, graphics
+        case wine, graphics, winetricks
     }
 
     public struct GitHubRelease: Codable, Equatable, Sendable {
@@ -29,16 +34,69 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    public struct Get: Codable, Equatable, Sendable {
-        public var githubRelease: GitHubRelease
+    public struct GitHubTag: Codable, Equatable, Sendable {
+        public var repository: String
+        /// Matches the tag; its first capture group is the version.
+        public var tag: String
+
+        public init(repository: String, tag: String) {
+            self.repository = repository
+            self.tag = tag
+        }
+    }
+
+    public struct Homebrew: Codable, Equatable, Sendable {
+        public var cask: String?
+        public var formula: String?
+
+        public init(cask: String? = nil, formula: String? = nil) {
+            self.cask = cask
+            self.formula = formula
+        }
+    }
+
+    /// Where new versions appear (exactly one).
+    public struct Watch: Codable, Equatable, Sendable {
+        public var githubRelease: GitHubRelease?
+        public var githubTag: GitHubTag?
+        public var homebrew: Homebrew?
 
         enum CodingKeys: String, CodingKey {
             case githubRelease = "github_release"
+            case githubTag = "github_tag"
+            case homebrew
         }
 
-        public init(githubRelease: GitHubRelease) {
+        public init(githubRelease: GitHubRelease? = nil, githubTag: GitHubTag? = nil, homebrew: Homebrew? = nil) {
             self.githubRelease = githubRelease
+            self.githubTag = githubTag
+            self.homebrew = homebrew
         }
+
+        var count: Int { [githubRelease != nil, githubTag != nil, homebrew != nil].filter { $0 }.count }
+    }
+
+    /// A version Distiller may download.
+    public struct Version: Codable, Equatable, Sendable {
+        public var version: String
+        public var url: String
+        public var sha256: String
+        /// "YYYY-MM-DD".
+        public var published: String?
+        /// Why this version shouldn't be used; never chosen automatically (a recipe may pin it).
+        public var problem: String?
+
+        public init(version: String, url: String, sha256: String, published: String? = nil, problem: String? = nil) {
+            self.version = version
+            self.url = url
+            self.sha256 = sha256
+            self.published = published
+            self.problem = problem
+        }
+
+        public var downloadURL: URL? { URL(string: url).flatMap { $0.scheme == "https" ? $0 : nil } }
+        /// The file name to download it as.
+        public var fileName: String { downloadURL?.lastPathComponent ?? "download" }
     }
 
     public struct Provides: Codable, Equatable, Sendable {
@@ -56,7 +114,9 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    public var schema = 1
+    public static let currentSchema = 2
+
+    public var schema = ComponentSource.currentSchema
     public var tag: String
     public var kind: Kind
     public var name: String
@@ -65,7 +125,9 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
     public var homepage: String
     /// SPDX expression, such as "LGPL-2.1-or-later".
     public var license: String
-    public var get: Get
+    /// The family's source when a recipe doesn't name one (Wine only).
+    public var recommended: Bool?
+    public var watch: Watch
     public var provides: Provides
     /// Another source whose installed build supplies the libraries this one needs but doesn't
     /// ship (cloned next to its own when it's installed).
@@ -73,17 +135,20 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
     /// The download includes Apple's D3DMetal. Complying with Apple's terms is the
     /// publisher's responsibility; Distiller says so and asks before downloading it.
     public var containsD3DMetal: Bool?
+    /// Oldest first.
+    public var versions: [Version]
 
     public var id: String { tag }
 
     enum CodingKeys: String, CodingKey {
-        case schema, tag, kind, name, summary, publisher, homepage, license, get, provides
+        case schema, tag, kind, name, summary, publisher, homepage, license, recommended, watch, get, provides, versions
         case librariesFrom = "libraries_from"
         case containsD3DMetal = "contains_d3dmetal"
     }
 
     public init(tag: String, kind: Kind, name: String, summary: String? = nil, publisher: String, homepage: String,
-                license: String, get: Get, provides: Provides, librariesFrom: String? = nil, containsD3DMetal: Bool? = nil) {
+                license: String, recommended: Bool? = nil, watch: Watch, provides: Provides, librariesFrom: String? = nil,
+                containsD3DMetal: Bool? = nil, versions: [Version] = []) {
         self.tag = tag
         self.kind = kind
         self.name = name
@@ -91,10 +156,55 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
         self.publisher = publisher
         self.homepage = homepage
         self.license = license
-        self.get = get
+        self.recommended = recommended
+        self.watch = watch
         self.provides = provides
         self.librariesFrom = librariesFrom
         self.containsD3DMetal = containsD3DMetal
+        self.versions = versions
+    }
+
+    /// Reads schema 2, and schema 1 files players saved with earlier versions (`get` for `watch`,
+    /// no versions).
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try container.decodeIfPresent(Int.self, forKey: .schema) ?? 1
+        tag = try container.decode(String.self, forKey: .tag)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        name = try container.decode(String.self, forKey: .name)
+        summary = try container.decodeIfPresent(String.self, forKey: .summary)
+        publisher = try container.decode(String.self, forKey: .publisher)
+        homepage = try container.decode(String.self, forKey: .homepage)
+        license = try container.decode(String.self, forKey: .license)
+        recommended = try container.decodeIfPresent(Bool.self, forKey: .recommended)
+        if let watch = try container.decodeIfPresent(Watch.self, forKey: .watch) {
+            self.watch = watch
+        } else {
+            self.watch = try container.decode(Watch.self, forKey: .get)
+        }
+        provides = try container.decodeIfPresent(Provides.self, forKey: .provides) ?? Provides()
+        librariesFrom = try container.decodeIfPresent(String.self, forKey: .librariesFrom)
+        containsD3DMetal = try container.decodeIfPresent(Bool.self, forKey: .containsD3DMetal)
+        versions = try container.decodeIfPresent([Version].self, forKey: .versions) ?? []
+        if schema == 1 { schema = Self.currentSchema }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schema, forKey: .schema)
+        try container.encode(tag, forKey: .tag)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(summary, forKey: .summary)
+        try container.encode(publisher, forKey: .publisher)
+        try container.encode(homepage, forKey: .homepage)
+        try container.encode(license, forKey: .license)
+        try container.encodeIfPresent(recommended, forKey: .recommended)
+        try container.encode(watch, forKey: .watch)
+        try container.encode(provides, forKey: .provides)
+        try container.encodeIfPresent(librariesFrom, forKey: .librariesFrom)
+        try container.encodeIfPresent(containsD3DMetal, forKey: .containsD3DMetal)
+        try container.encode(versions, forKey: .versions)
     }
 
     /// The family recipes name for a Wine source (its own tag unless it says otherwise).
@@ -102,6 +212,26 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
 
     /// Where the community repository keeps this source.
     public var repositoryPath: String { "components/\(kind.rawValue)/\(tag).yaml" }
+
+    /// The GitHub repository it's watched in, if any.
+    public var repository: String? { watch.githubRelease?.repository ?? watch.githubTag?.repository }
+
+    /// The versions Distiller may choose by itself (no problem), newest first.
+    public var usableVersions: [Version] {
+        versions.filter { $0.problem == nil }.sorted { VersionNumber($0.version) > VersionNumber($1.version) }
+    }
+
+    public func listedVersion(_ version: String) -> Version? {
+        versions.first { $0.version == version }
+    }
+
+    /// Where the listed versions must be downloaded from: the watched repository's releases or
+    /// tag archives (Homebrew's addresses only need to be https).
+    public var allowedURLPrefix: String? {
+        if let release = watch.githubRelease { return "https://github.com/\(release.repository)/releases/download/" }
+        if let tag = watch.githubTag { return "https://github.com/\(tag.repository)/archive/refs/tags/" }
+        return nil
+    }
 
     // MARK: Checking
 
@@ -113,23 +243,45 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
         if tag.range(of: Self.tagPattern, options: .regularExpression) == nil {
             problems.append("The tag must be 2–40 lowercase letters, digits and hyphens, such as wine-staging.")
         }
-        if schema != 1 { problems.append("This version of Distiller reads source schema 1.") }
         if name.trimmingCharacters(in: .whitespaces).isEmpty { problems.append("Give the source a name.") }
         if publisher.trimmingCharacters(in: .whitespaces).isEmpty { problems.append("Say who publishes it.") }
         if URL(string: homepage)?.scheme != "https" { problems.append("The homepage must be an https address.") }
         if license.range(of: "^[A-Za-z0-9.+-]+( (AND|OR|WITH) [A-Za-z0-9.+-]+)*$", options: .regularExpression) == nil {
             problems.append("Give the licence as an SPDX identifier, such as LGPL-2.1-or-later.")
         }
-        let release = get.githubRelease
-        if release.repository.range(of: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", options: .regularExpression) == nil {
+        if schema != Self.currentSchema { problems.append("This version of Distiller reads source schema \(Self.currentSchema).") }
+        if watch.count != 1 { problems.append("Say where new versions appear: a GitHub release, a GitHub tag or a Homebrew package.") }
+        let repositoryPattern = "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        if let repository, repository.range(of: repositoryPattern, options: .regularExpression) == nil {
             problems.append("The repository must be owner/name, as on GitHub.")
         }
-        if let regex = try? NSRegularExpression(pattern: release.asset) {
-            if regex.numberOfCaptureGroups < 1 {
-                problems.append("The file pattern needs a group, in parentheses, around the version.")
+        if let pattern = watch.githubRelease?.asset ?? watch.githubTag?.tag {
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                if regex.numberOfCaptureGroups < 1 {
+                    problems.append("The file pattern needs a group, in parentheses, around the version.")
+                }
+            } else {
+                problems.append("The file pattern isn't a valid regular expression.")
             }
-        } else {
-            problems.append("The file pattern isn't a valid regular expression.")
+        }
+        if let homebrew = watch.homebrew {
+            let names = [homebrew.cask, homebrew.formula].compactMap { $0 }
+            if names.count != 1 || names[0].range(of: "^[a-z0-9][a-z0-9@._+-]{0,79}$", options: .regularExpression) == nil {
+                problems.append("Name one Homebrew cask or formula.")
+            }
+        }
+        var seen = Set<String>()
+        for entry in versions {
+            if entry.version.range(of: "^[0-9][0-9A-Za-z._-]{0,39}$", options: .regularExpression) == nil {
+                problems.append("\(entry.version) isn't a version.")
+            }
+            if !seen.insert(entry.version).inserted { problems.append("Version \(entry.version) is listed twice.") }
+            if entry.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) == nil {
+                problems.append("Version \(entry.version) needs its SHA-256.")
+            }
+            if entry.downloadURL == nil || (allowedURLPrefix.map { !entry.url.hasPrefix($0) } ?? false) {
+                problems.append("Version \(entry.version) must be downloaded from \(allowedURLPrefix ?? "an https address").")
+            }
         }
         switch kind {
         case .wine:
@@ -139,7 +291,10 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
             if provides.backend != nil { problems.append("A Wine build doesn't provide a graphics backend.") }
         case .graphics:
             if provides.backend == nil { problems.append("Say which graphics backend the layer provides.") }
+        case .winetricks:
+            if provides.family != nil || provides.backend != nil { problems.append("winetricks provides no family or backend.") }
         }
+        if recommended == true, kind != .wine { problems.append("Only Wine sources are recommended for a family.") }
         if let from = librariesFrom {
             if from == tag { problems.append("A source can't take libraries from itself.") }
             if from.range(of: Self.tagPattern, options: .regularExpression) == nil {
@@ -150,6 +305,11 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
     }
 
     // MARK: YAML
+
+    /// Reads a source without checking it (`problems` says what's wrong).
+    public static func decodeUnchecked(yaml: String) throws -> ComponentSource {
+        try YAMLDecoder().decode(ComponentSource.self, from: yaml)
+    }
 
     public static func decode(yaml: String) throws -> ComponentSource {
         let source = try YAMLDecoder().decode(ComponentSource.self, from: yaml)
@@ -183,48 +343,93 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
             + NSRegularExpression.escapedPattern(for: String(stem[range.upperBound...]) + String(fileName.suffix(suffix.count))) + "$"
     }
 
-    /// Which version a release file is, by `get.githubRelease.asset`; nil if it doesn't match.
+    /// Which version a release file is, by `watch.githubRelease.asset`; nil if it doesn't match.
     public func version(of assetName: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: get.githubRelease.asset) else { return nil }
+        guard let asset = watch.githubRelease?.asset, let regex = try? NSRegularExpression(pattern: asset) else { return nil }
         return EnvironmentSetup.version(in: assetName, matching: regex)
     }
 }
 
-/// The sources Distiller knows: the ones built in (what it has always installed), and the ones
-/// the player added on this Mac (`DistillerPaths.sources`). A player's source with the same tag
-/// as a built-in one is ignored.
-public struct ComponentSources: Sendable {
-    public static let builtIn: [ComponentSource] = [
-        WineSource.gcenxStaging, WineSource.gcenxDevel,
-    ].map { wine in
-        ComponentSource(
-            tag: wine.id, kind: .wine, name: wine.displayName, summary: wine.summary, publisher: "Gcenx",
-            homepage: "https://github.com/\(wine.repository)", license: "LGPL-2.1-or-later",
-            get: .init(githubRelease: .init(repository: wine.repository, asset: wine.assetPattern)),
-            provides: .init(family: wine.family, arch: wine.arch)
-        )
-    } + GraphicsLayerSource.all.map { layer in
-        ComponentSource(
-            tag: layer.id, kind: .graphics, name: layer.displayName, publisher: layer.repository.components(separatedBy: "/")[0],
-            homepage: "https://github.com/\(layer.repository)", license: layer.license,
-            get: .init(githubRelease: .init(repository: layer.repository, asset: layer.assetPattern)),
-            provides: .init(arch: .x86_64, backend: layer.provides)
-        )
+/// The community repository's published sources (`components.json`, made by its
+/// `build_index.py` from `components/`): built into Distiller when it was built
+/// (`BuiltInComponents.swift`), and downloaded again with the catalogue
+/// (`DistillerPaths.recipeCache`/components.json), which replaces the built-in copy.
+public struct ComponentCatalogue: Codable, Equatable, Sendable {
+    public var schema: Int
+    public var repository: String?
+    public var components: [ComponentSource]
+
+    public init(schema: Int = 2, repository: String? = nil, components: [ComponentSource]) {
+        self.schema = schema
+        self.repository = repository
+        self.components = components
     }
 
+    /// Where the community repository publishes it.
+    public static let publishedURL = URL(string: "https://nullfx.github.io/distiller-recipes/components.json")!
+    public static let cacheFileName = "components.json"
+
+    /// Decodes a catalogue, keeping only sources that are valid for this version of Distiller.
+    public static func decode(_ data: Data) throws -> ComponentCatalogue {
+        var catalogue = try JSONDecoder().decode(ComponentCatalogue.self, from: data)
+        guard catalogue.schema == ComponentSource.currentSchema else {
+            throw DistillerError.setupFailed("The published sources use format \(catalogue.schema); this version of Distiller reads format \(ComponentSource.currentSchema). Update Distiller.")
+        }
+        catalogue.components = catalogue.components.filter(\.problems.isEmpty)
+        return catalogue
+    }
+
+    public static let builtIn: ComponentCatalogue = {
+        // A broken built-in copy is a build mistake that the tests catch.
+        (try? decode(Data(builtInJSON.utf8))) ?? ComponentCatalogue(components: [])
+    }()
+}
+
+/// The sources Distiller knows: the published ones (the downloaded catalogue, else the copy
+/// built in), and the ones the player described on this Mac (`DistillerPaths.sources`), which
+/// can't replace a published tag.
+public struct ComponentSources: Sendable {
+    public static var builtIn: [ComponentSource] { ComponentCatalogue.builtIn.components }
+
+    public let published: [ComponentSource]
     public let local: [ComponentSource]
 
+    public init(published: [ComponentSource] = ComponentSources.builtIn, local: [ComponentSource] = []) {
+        self.published = published
+        self.local = local
+    }
+
     public var all: [ComponentSource] {
-        Self.builtIn + local.filter { source in !Self.builtIn.contains { $0.tag == source.tag } }
+        published + local.filter { source in !published.contains { $0.tag == source.tag } }
     }
 
     public func source(tag: String) -> ComponentSource? {
         all.first { $0.tag == tag }
     }
 
-    /// The Wine source recipes reach with `family`.
+    public func isPublished(_ tag: String) -> Bool {
+        published.contains { $0.tag == tag }
+    }
+
+    /// Every Wine source of a family.
+    public func wineSources(family: String) -> [ComponentSource] {
+        all.filter { $0.kind == .wine && $0.family == family }
+    }
+
+    /// The Wine source recipes reach with `family`: its recommended source, else its only (or
+    /// first) one.
     public func wineSource(family: String) -> ComponentSource? {
-        all.first { $0.kind == .wine && $0.family == family }
+        let sources = wineSources(family: family)
+        return sources.first { $0.recommended == true } ?? sources.first
+    }
+
+    /// The source of the graphics layer that provides `backend`.
+    public func graphicsSource(_ backend: GraphicsBackend) -> ComponentSource? {
+        all.first { $0.kind == .graphics && $0.provides.backend == backend }
+    }
+
+    public var winetricks: ComponentSource? {
+        all.first { $0.kind == .winetricks }
     }
 }
 
@@ -242,21 +447,41 @@ public struct MissingComponent: Equatable, Sendable, Identifiable {
 }
 
 extension DistillerEngine {
+    var catalogueCacheFile: URL { paths.recipeCache.appendingPathComponent(ComponentCatalogue.cacheFileName) }
+
+    /// The published sources: the downloaded catalogue if there is a readable one, else the copy
+    /// built into Distiller.
+    public var publishedSources: [ComponentSource] {
+        if let data = try? Data(contentsOf: catalogueCacheFile), let catalogue = try? ComponentCatalogue.decode(data),
+           !catalogue.components.isEmpty {
+            return catalogue.components
+        }
+        return ComponentSources.builtIn
+    }
+
+    /// Keeps a downloaded catalogue (after checking it reads) for `publishedSources`.
+    public func saveCatalogue(_ data: Data) throws -> ComponentCatalogue {
+        let catalogue = try ComponentCatalogue.decode(data)
+        try FileManager.default.createDirectory(at: paths.recipeCache, withIntermediateDirectories: true)
+        try data.write(to: catalogueCacheFile, options: .atomic)
+        return catalogue
+    }
+
     public var componentSources: ComponentSources {
         let folder = paths.sources
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         let local = files.filter { $0.pathExtension == "yaml" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
             .compactMap { try? ComponentSource.decode(yaml: String(contentsOf: $0, encoding: .utf8)) }
-        return ComponentSources(local: local)
+        return ComponentSources(published: publishedSources, local: local)
     }
 
-    /// Saves a source the player described, so Distiller can install it and later updates of it.
+    /// Saves a source the player described, so Distiller can install it and later versions of it.
     @discardableResult
     public func saveSource(_ source: ComponentSource) throws -> URL {
         let problems = source.problems
         guard problems.isEmpty else { throw DistillerError.invalidRecipe(problems.joined(separator: " ")) }
-        guard !ComponentSources.builtIn.contains(where: { $0.tag == source.tag }) else {
-            throw DistillerError.invalidRecipe("\(source.tag) is one of Distiller's own sources.")
+        guard !componentSources.isPublished(source.tag) else {
+            throw DistillerError.invalidRecipe("\(source.tag) is a published source; changes to it go through the community repository.")
         }
         try FileManager.default.createDirectory(at: paths.sources, withIntermediateDirectories: true)
         let url = paths.sources.appendingPathComponent("\(source.tag).yaml")
@@ -264,14 +489,14 @@ extension DistillerEngine {
         return url
     }
 
-    /// The Wine build `recipe` names when nothing installed matches it and Distiller's own
-    /// sources (which the setup assistant installs) don't provide it.
+    /// The Wine family `recipe` names when nothing installed matches it and no source with
+    /// versions to download provides it: the player describes (or chooses a file of) its source.
     public func missingComponents(for recipe: Recipe) -> [MissingComponent] {
         let runner = recipe.stack.runner
         guard runner.family != "any", components.wineCandidates(for: runner).isEmpty else { return [] }
         let sources = componentSources
-        if ComponentSources.builtIn.contains(where: { $0.kind == .wine && $0.family == runner.family }) { return [] }
-        return [MissingComponent(kind: .wine, tag: runner.family, minVersion: runner.minVersion,
-                                 source: sources.wineSource(family: runner.family))]
+        let source = runner.source.flatMap { sources.source(tag: $0) } ?? sources.wineSource(family: runner.family)
+        if let source, !source.versions.isEmpty { return [] }
+        return [MissingComponent(kind: .wine, tag: runner.family, minVersion: runner.minVersion, source: source)]
     }
 }

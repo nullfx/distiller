@@ -5,21 +5,34 @@ import Foundation
 struct SourcesCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "sources",
-        abstract: "Where Wine builds come from: list sources, add one for a tag a recipe names, install from it.",
-        subcommands: [List.self, Files.self, Add.self, Install.self, Check.self, Repair.self]
+        abstract: "Where Wine builds, graphics layers and winetricks come from: list sources and their versions, add one, install from it.",
+        subcommands: [List.self, Refresh.self, Files.self, Add.self, Install.self, Check.self, Repair.self]
     )
 
     struct List: ParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "List the sources Distiller knows (its own, then yours).")
+        static let configuration = CommandConfiguration(abstract: "List the sources Distiller knows (the published ones, then yours) and the versions each lists.")
 
         func run() throws {
             let engine = try makeEngine()
             let sources = engine.componentSources
             for source in sources.all {
-                let mine = sources.local.contains { $0.tag == source.tag } ? " (yours)" : ""
-                let family = source.kind == .wine ? " family \(source.family)," : ""
-                print("\(source.tag)\t\(source.kind.rawValue),\(family) github.com/\(source.get.githubRelease.repository), \(source.license)\(mine)")
+                let mine = sources.isPublished(source.tag) ? "" : " (yours)"
+                let family = source.kind == .wine ? " family \(source.family)\(source.recommended == true ? " (recommended)" : "")," : ""
+                print("\(source.tag)\t\(source.kind.rawValue),\(family) \(source.license)\(mine)")
+                if source.versions.isEmpty { print("    no versions listed yet") }
+                for version in source.versions.reversed() {
+                    print("    \(version.version)\(version.published.map { "  \($0)" } ?? "")\(version.problem.map { "  (not used: \($0))" } ?? "")")
+                }
             }
+        }
+    }
+
+    struct Refresh: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Download the published sources again (new versions arrive there once reviewed).")
+
+        func run() async throws {
+            let catalogue = try await EnvironmentSetup(engine: try makeEngine()).refreshCatalogue()
+            print("\(catalogue.components.count) published sources, \(catalogue.components.reduce(0) { $0 + $1.versions.count }) versions.")
         }
     }
 
@@ -54,12 +67,15 @@ struct SourcesCommand: AsyncParsableCommand {
     }
 
     struct Install: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Download, check and install a Wine build from a source.")
+        static let configuration = CommandConfiguration(abstract: "Download, check and install a version a source lists (or, for a source you added that lists none, a file from its GitHub releases).")
 
         @Argument(help: "The source's tag.")
         var tag: String
 
-        @Option(help: "A particular file from its releases, instead of the newest matching one.")
+        @Option(help: "A version the source lists, instead of the newest one without a known problem.")
+        var version: String?
+
+        @Option(help: "For a source that lists no versions: a particular file from its releases, instead of the newest matching one.")
         var file: String?
 
         func run() async throws {
@@ -68,13 +84,27 @@ struct SourcesCommand: AsyncParsableCommand {
                 throw ValidationError("No source is tagged \(tag). See: distiller sources list")
             }
             let setup = EnvironmentSetup(engine: engine)
-            var chosen: ReleaseFile?
-            if let file {
-                chosen = try await setup.releaseFiles(repository: source.get.githubRelease.repository).first { $0.name == file }
-                guard chosen != nil else { throw ValidationError("\(file) isn't in github.com/\(source.get.githubRelease.repository)'s releases.") }
+            let result: SourceInstallResult
+            if !source.versions.isEmpty {
+                guard file == nil else { throw ValidationError("\(tag) lists its versions; choose one with --version.") }
+                let listed: ComponentSource.Version?
+                if let version { listed = source.listedVersion(version) } else { listed = EnvironmentSetup.versionToInstall(of: source) }
+                guard let listed else {
+                    throw ValidationError(version.map { "\(tag) doesn't list \($0). See: distiller sources list" } ?? "\(tag) lists no version without a known problem; choose one with --version.")
+                }
+                if let problem = listed.problem { print("Note: \(tag) \(listed.version) has a known problem: \(problem)") }
+                result = try await setup.install(source, version: listed) { print($0) }
+            } else {
+                guard version == nil else { throw ValidationError("\(tag) lists no versions yet; choose a file from its releases with --file.") }
+                var chosen: ReleaseFile?
+                if let file {
+                    guard let repository = source.watch.githubRelease?.repository else { throw ValidationError("\(tag) isn't watched in GitHub releases.") }
+                    chosen = try await setup.releaseFiles(repository: repository).first { $0.name == file }
+                    guard chosen != nil else { throw ValidationError("\(file) isn't in github.com/\(repository)'s releases.") }
+                }
+                result = try await setup.install(source, file: chosen) { print($0) }
             }
-            let result = try await setup.install(source, file: chosen) { print($0) }
-            print("Installed \(result.component.manifest.displayName) (\(result.component.id)), checked against GitHub's checksum.")
+            print("Installed \(result.component.manifest.displayName) (\(result.component.id)), checked against its SHA-256.")
             if let from = result.librariesFrom { print("  Added \(result.librariesAdded) libraries from \(from).") }
             print("  D3DMetal: \(result.containsD3DMetal ? "included (its publisher answers for it under Apple's terms)" : "not included")")
             switch result.exportsMacDriverFunctions {

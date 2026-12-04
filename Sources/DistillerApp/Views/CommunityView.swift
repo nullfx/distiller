@@ -21,6 +21,7 @@ struct CommunityView: View {
 
 private struct CommunityGameList: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         @Bindable var model = model
@@ -64,6 +65,14 @@ private struct CommunityGameList: View {
         .navigationTitle("Community")
         .searchable(text: $model.communityQuery, prompt: "Search games, publishers, descriptions")
         .toolbar {
+            if model.canReviewPullRequests {
+                Button {
+                    openWindow(id: ReviewView.windowID)
+                } label: {
+                    Label("Review Pull Requests", systemImage: "checklist")
+                }
+                .help("Test pull requests to the community repository, then approve them or ask for changes")
+            }
             Button {
                 model.refreshCommunity()
             } label: {

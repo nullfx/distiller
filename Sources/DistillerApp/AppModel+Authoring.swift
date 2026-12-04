@@ -269,6 +269,8 @@ extension AppModel {
         } else {
             UserDefaults.standard.removeObject(forKey: Self.githubUserKey)
         }
+        if user == nil { reviewSession = nil }
+        refreshReviewAccess()
     }
 
     /// The account's picture at a given size in points (GitHub serves it at twice that, for Retina).

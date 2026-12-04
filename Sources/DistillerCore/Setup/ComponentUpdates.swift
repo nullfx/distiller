@@ -19,33 +19,31 @@ public enum ComponentUpdateMode: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// A newer release of an installed component.
+/// A newer version of an installed component, listed by its source.
 public struct ComponentUpdate: Identifiable, Hashable, Sendable {
-    public enum Release: Hashable, Sendable {
-        case wine(WineRelease)
-        case graphics(GraphicsLayerRelease)
-        case winetricks(version: String)
-    }
-
-    /// The component id, such as "wine-staging".
+    /// The component id (its source's tag), such as "wine-staging".
     public var id: String
     public var kind: ComponentKind
     public var displayName: String
     /// The newest installed version.
     public var installedVersion: String
     public var availableVersion: String
-    public var release: Release
+    public var source: ComponentSource
+    public var version: ComponentSource.Version
     /// The older version the player chose to keep active, if any. Automatic updates skip a
     /// held component; installing it by hand makes the new version active.
     public var heldVersion: String?
 
-    /// The download size, when the source says.
-    public var size: Int64? {
-        switch release {
-        case .wine(let release): return release.size
-        case .graphics(let release): return release.size
-        case .winetricks: return nil
-        }
+    /// The download size: sources don't list it.
+    public var size: Int64? { nil }
+
+    public static func == (lhs: ComponentUpdate, rhs: ComponentUpdate) -> Bool {
+        lhs.id == rhs.id && lhs.availableVersion == rhs.availableVersion && lhs.heldVersion == rhs.heldVersion
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(availableVersion)
     }
 }
 
@@ -71,56 +69,45 @@ extension EnvironmentSetup {
         VersionNumber(available) > VersionNumber(installed)
     }
 
-    /// Looks for newer releases of every installed component that came from a known source,
-    /// and records when it looked (`settings.json` `last_component_check`).
-    public func checkForUpdates() async -> ComponentUpdateCheck {
+    /// Downloads the published sources (`ComponentCatalogue.publishedURL`, a static file next
+    /// to the recipe catalogue: no GitHub API, no account) and keeps them for `publishedSources`.
+    @discardableResult
+    public func refreshCatalogue(from url: URL = ComponentCatalogue.publishedURL) async throws -> ComponentCatalogue {
+        var request = URLRequest(url: url)
+        request.setValue("Distiller", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw DistillerError.setupFailed("The published sources answered \(http.statusCode). Try again in a few minutes.")
+        }
+        return try engine.saveCatalogue(data)
+    }
+
+    /// Looks for newer versions of every installed component that came from a source: first
+    /// downloads the published sources again (if that fails, the ones from last time are used
+    /// and the failure is reported), then compares the newest listed version without a problem
+    /// with the newest installed. Records when it looked (`settings.json` `last_component_check`).
+    public func checkForUpdates(catalogueURL: URL = ComponentCatalogue.publishedURL) async -> ComponentUpdateCheck {
         var updates: [ComponentUpdate] = []
         var failures: [String: String] = [:]
+        do {
+            try await refreshCatalogue(from: catalogueURL)
+        } catch {
+            failures["Published sources"] = error.localizedDescription
+        }
         let chosen = engine.components.chosenActiveVersions()
-
-        for source in WineSource.all {
-            guard let installed = installedNewest(id: source.id) else { continue }
-            do {
-                let release = try await latestRelease(of: source)
-                if Self.isNewer(release.version, than: installed.manifest.version) {
-                    updates.append(ComponentUpdate(
-                        id: source.id, kind: .wine, displayName: source.displayName,
-                        installedVersion: installed.manifest.version, availableVersion: release.version, release: .wine(release),
-                        heldVersion: chosen[installed.manifest.id]
-                    ))
-                }
-            } catch {
-                failures[source.displayName] = error.localizedDescription
+        for source in engine.componentSources.all {
+            guard let installed = installedNewest(id: source.tag), let newest = Self.versionToInstall(of: source),
+                  Self.isNewer(newest.version, than: installed.manifest.version) else { continue }
+            let kind: ComponentKind
+            switch source.kind {
+            case .wine: kind = .wine
+            case .graphics: kind = .graphics
+            case .winetricks: kind = .winetricks
             }
-        }
-        for source in GraphicsLayerSource.all {
-            guard let installed = installedNewest(id: source.id) else { continue }
-            do {
-                let release = try await latestRelease(of: source)
-                if Self.isNewer(release.version, than: installed.manifest.version) {
-                    updates.append(ComponentUpdate(
-                        id: source.id, kind: .graphics, displayName: source.displayName,
-                        installedVersion: installed.manifest.version, availableVersion: release.version, release: .graphics(release),
-                        heldVersion: chosen[installed.manifest.id]
-                    ))
-                }
-            } catch {
-                failures[source.displayName] = error.localizedDescription
-            }
-        }
-        if let installed = installedNewest(id: "winetricks") {
-            do {
-                let version = try await latestWinetricksVersion()
-                if Self.isNewer(version, than: installed.manifest.version) {
-                    updates.append(ComponentUpdate(
-                        id: "winetricks", kind: .winetricks, displayName: "winetricks",
-                        installedVersion: installed.manifest.version, availableVersion: version, release: .winetricks(version: version),
-                        heldVersion: chosen[installed.manifest.id]
-                    ))
-                }
-            } catch {
-                failures["winetricks"] = error.localizedDescription
-            }
+            updates.append(ComponentUpdate(
+                id: source.tag, kind: kind, displayName: source.name, installedVersion: installed.manifest.version,
+                availableVersion: newest.version, source: source, version: newest, heldVersion: chosen[installed.manifest.id]
+            ))
         }
 
         let now = Date()
@@ -146,12 +133,7 @@ extension EnvironmentSetup {
     /// version stays until `DistillerEngine.removeUnusedComponents` finds nothing needs it.
     @discardableResult
     public func install(_ update: ComponentUpdate) async throws -> InstalledComponent {
-        let installed: InstalledComponent
-        switch update.release {
-        case .wine(let release): installed = try await installWine(release)
-        case .graphics(let release): installed = try await installGraphicsLayer(release)
-        case .winetricks(let version): installed = try await installWinetricks(version: version)
-        }
+        let installed = try await install(update.source, version: update.version).component
         try engine.components.makeActive(installed)
         return installed
     }

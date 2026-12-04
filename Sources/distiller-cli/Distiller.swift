@@ -28,6 +28,7 @@ struct Distiller: AsyncParsableCommand {
             LogsCommand.self,
             PerformanceCommand.self,
             SourcesCommand.self,
+            ReviewCommand.self,
             AppCommand.self,
         ]
     )
@@ -339,6 +340,9 @@ struct InstallCommand: AsyncParsableCommand {
         commandName: "install",
         abstract: "Install a game from a recipe file.",
         discussion: """
+            First, everything the recipe needs that isn't on this Mac (its Wine build, graphics layer and \
+            winetricks) is downloaded from the versions its sources list and checked against their SHA-256. \
+            A source labelled as including Apple's D3DMetal is downloaded only after you confirm (or with --yes). \
             Supply files and folders the recipe asks for with --file <id>=<path> and --folder <id>=<path>, \
             for example --file installer=~/Downloads/setup.exe. A file the recipe has you download from \
             its publisher's page (user_download) is asked for if you don't give it: download it in your \
@@ -358,9 +362,15 @@ struct InstallCommand: AsyncParsableCommand {
     @Flag(help: "Link user_folder folders instead of copying them.")
     var link = false
 
+    @Flag(help: "Don't ask before downloading a source labelled as including Apple's D3DMetal.")
+    var yes = false
+
     func run() async throws {
         let engine = try makeEngine()
         let loaded = try RecipeLoader.load(from: URL(fileURLWithPath: recipe))
+        if SteamLibrary.gameAppID(in: loaded) == nil {
+            try await prepareComponents(for: loaded, engine: engine, confirmed: yes)
+        }
         if SteamLibrary.gameAppID(in: loaded) != nil {
             switch try engine.installSteamGame(loaded) {
             case .alreadyInstalled(let game):
@@ -395,6 +405,35 @@ struct InstallCommand: AsyncParsableCommand {
         printInstallPlan(InstallPlan.tasks(for: engine.resolve(loaded)))
         let game = try await engine.install(recipe: loaded, supplied: UserSupplied(files: userFiles, folders: folders), progress: printInstallProgress)
         print("Installed \(game.title). Start it with: distiller launch \(game.id)")
+    }
+}
+
+/// Prints what `recipe` needs and downloads what's missing (asking first for sources labelled
+/// as including D3DMetal). Throws with the reasons when something can't be had.
+func prepareComponents(for recipe: Recipe, engine: DistillerEngine, confirmed: Bool) async throws {
+    let plan = engine.componentPlan(for: recipe)
+    print("Needs:")
+    for need in plan.needs {
+        switch need.state {
+        case .installed(let name): print("  \(need.title): \(name), installed")
+        case .download(let source, let version): print("  \(need.title): \(source.name) \(version.version), to download")
+        case .describe(let missing): print("  \(need.title): no source provides the \(missing.tag) family")
+        case .unavailable(let reason): print("  \(need.title): \(reason)")
+        }
+    }
+    if let missing = plan.toDescribe.first {
+        throw ValidationError("Distiller doesn't know where \(missing.tag) Wine builds come from. Add its source (a components/wine/<tag>.yaml file) with: distiller sources add <file>, or install the recipe in the app, which helps you describe it.")
+    }
+    guard plan.problems.isEmpty else { throw ExitCode.failure }
+    let labelled = plan.includesD3DMetal
+    if !labelled.isEmpty, !confirmed {
+        print("\(labelled.map(\.name).joined(separator: ", ")) includes Apple's D3DMetal. Its publisher answers for distributing it under Apple's terms; Distiller doesn't host or provide it. Download it? [y/N] ", terminator: "")
+        guard let answer = readLine()?.lowercased(), answer == "y" || answer == "yes" else {
+            throw ValidationError("Cancelled. Nothing was downloaded.")
+        }
+    }
+    if !plan.downloads.isEmpty {
+        try await EnvironmentSetup(engine: engine).installDownloads(of: plan) { print("  \($0)") }
     }
 }
 

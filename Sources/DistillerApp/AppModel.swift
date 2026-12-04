@@ -118,6 +118,9 @@ final class AppModel {
     /// The account's picture, downloaded once per sign-in. See AppModel+Authoring.swift.
     var githubAvatar: NSImage?
     var signInCode: DeviceCode?
+    /// The signed-in account collaborates on the community repository. See AppModel+Review.swift.
+    var canReviewPullRequests = false
+    var reviewSession: ReviewSession?
     var signInTask: Task<Void, Never>?
 
     func start() async {
@@ -248,10 +251,11 @@ final class AppModel {
         }
     }
 
-    func install(_ recipe: Recipe) async throws {
-        guard let engine else { return }
+    /// Installs a recipe into the player's library, or into `target` (a review workspace).
+    func install(_ recipe: Recipe, into target: DistillerEngine? = nil) async throws {
+        guard let engine = target ?? self.engine else { return }
         // A Steam game's recipe: Steam installs it next to itself.
-        if SteamLibrary.gameAppID(in: recipe) != nil {
+        if target == nil, SteamLibrary.gameAppID(in: recipe) != nil {
             switch try engine.installSteamGame(recipe) {
             case .alreadyInstalled(let game):
                 showLibraryNotice("Steam already has \(game.title). Its entry under Steam now has this recipe's options.")
@@ -261,7 +265,8 @@ final class AppModel {
             reload()
             return
         }
-        guard await resolveMissingComponents(for: recipe) else { return }
+        guard await resolveMissingComponents(for: recipe, engine: engine) else { return }
+        guard try await prepareComponents(for: recipe, engine: engine) else { return }
         guard let supplied = await askForUserItems(recipe) else { return }
         // Files downloaded from publishers' pages are cloned into the bottle; remove the
         // temporary copies however the install ends.
