@@ -61,9 +61,43 @@ extension DistillerEngine {
     /// source to describe, or unavailable with the reason. Reads only what's installed and the
     /// sources Distiller has; nothing is downloaded.
     public func componentPlan(for recipe: Recipe, overrides: LocalOverrides? = nil) -> ComponentPlan {
-        let resolved = resolve(recipe, overrides: overrides)
+        plan(resolve(recipe, overrides: overrides), wine: nil)
+    }
+
+    /// What a game in the library needs to play: as for its recipe, but its Wine must also be one
+    /// its bottle can use (`chooseWine(for:bottle:)`): the build it stays on, or the family the
+    /// bottle was made with at that version or newer. A game whose Wine was removed gets the
+    /// download that puts it back in order.
+    public func componentPlan(for game: Game) -> ComponentPlan {
+        let resolved = resolve(game.recipe, overrides: game.overrides)
+        guard let bottle = try? bottles.bottle(id: game.bottleID) else { return plan(resolved, wine: nil) }
+        if let wine = try? chooseWine(for: resolved, bottle: bottle) {
+            return plan(resolved, wine: ComponentNeed(kind: .wine, title: "Wine", state: .installed(wine.manifest.displayName)))
+        }
+        var runner = resolved.runner
+        if let kept = bottle.stayOn?.wine {
+            let wine = BottleWine(kept)
+            runner.source = wine.id
+            runner.version = wine.version
+        } else {
+            let made = BottleWine(bottle.wine)
+            let sources = componentSources
+            let family = sources.source(tag: made.id)?.family
+                ?? components.installed().first { $0.manifest.id == made.id }?.manifest.family
+            if let family, runner.family == "any" || runner.family == family {
+                runner.family = family
+                if runner.source == nil, sources.source(tag: made.id) != nil { runner.source = made.id }
+                if runner.version == nil, VersionNumber(made.version) > VersionNumber(runner.minVersion ?? "0") {
+                    runner.minVersion = made.version
+                }
+            }
+        }
+        return plan(resolved, wine: wineNeed(runner, sources: componentSources))
+    }
+
+    func plan(_ resolved: ResolvedRecipe, wine: ComponentNeed?) -> ComponentPlan {
         let sources = componentSources
-        var needs = [wineNeed(resolved.runner, sources: sources)]
+        var needs = [wine ?? wineNeed(resolved.runner, sources: sources)]
         if let graphics = graphicsNeed(resolved.graphics, sources: sources) { needs.append(graphics) }
         if !resolved.winetricks.isEmpty {
             if let installed = components.winetricks() {
@@ -153,5 +187,57 @@ extension EnvironmentSetup {
             results.append(try await install(source, version: version, progress: progress))
         }
         return results
+    }
+}
+
+/// Something games in the library need that isn't on this Mac, and which games.
+public struct LibraryNeed: Identifiable, Equatable, Sendable {
+    public var need: ComponentNeed
+    public var games: [Game]
+
+    public var id: String {
+        if let (source, version) = need.download { return "\(source.tag)@\(version.version)" }
+        return "\(need.kind.rawValue):\(need.title)"
+    }
+
+    /// "Guild Wars and Guild Wars 2", "Guild Wars, Steam and 2 more".
+    public var gameNames: String {
+        let titles = games.map(\.title)
+        switch titles.count {
+        case 0: return ""
+        case 1: return titles[0]
+        case 2, 3: return titles.dropLast().joined(separator: ", ") + " and " + titles.last!
+        default: return titles.prefix(2).joined(separator: ", ") + " and \(titles.count - 2) more"
+        }
+    }
+}
+
+extension DistillerEngine {
+    /// What the library's games need that isn't installed: each download once (with every game
+    /// that needs it), then what can't be downloaded (with the reason). Games a launcher started
+    /// share its bottle, so they're counted with it.
+    public func libraryNeeds() -> [LibraryNeed] {
+        var needs: [LibraryNeed] = []
+        for game in library.load() where game.launchedBy == nil {
+            for need in componentPlan(for: game).needs {
+                if case .installed = need.state { continue }
+                let entry = LibraryNeed(need: need, games: [game])
+                if let index = needs.firstIndex(where: { $0.id == entry.id }) {
+                    needs[index].games.append(game)
+                } else {
+                    needs.append(entry)
+                }
+            }
+        }
+        return needs.sorted { ($0.need.download == nil ? 1 : 0) < ($1.need.download == nil ? 1 : 0) }
+    }
+}
+
+extension EnvironmentSetup {
+    /// Downloads and installs everything the library's games need that a source lists.
+    @discardableResult
+    public func installLibraryNeeds(_ needs: [LibraryNeed],
+                                    progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> [SourceInstallResult] {
+        try await installDownloads(of: ComponentPlan(needs: needs.map(\.need)), progress: progress)
     }
 }
