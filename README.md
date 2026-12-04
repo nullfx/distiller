@@ -2,9 +2,11 @@
 
 A native SwiftUI launcher for running Windows games on Apple silicon Macs with Wine, built around shareable, hardware-aware **recipes**.
 
+![My Library: Diablo Immortal, StarCraft II and World of Warcraft under Battle.net, Guild Wars and Guild Wars 2, and Steam with its games](site/assets/app-library.png)
+
 **Website and game catalogue:** [nullfx.github.io/distiller](https://nullfx.github.io/distiller/). Its **Install in Distiller** buttons are `distiller://install?game=<slug>&recipe=<id>` links: Distiller looks the recipe up in the community catalogue and asks before installing anything.
 
-> **Status: early development.** Games install and run from recipes on real Macs, recipes can be created in the app, proven with a community check and submitted to the community catalogue. Expect rough edges.
+> **Status: early development.** Games install and run from recipes on real Macs, including Steam and Battle.net with the games they install; recipes can be created in the app, proven with a community check, tried with other setups and submitted to the community catalogue with measured reports. Expect rough edges.
 
 ## Install
 
@@ -35,8 +37,8 @@ The app opens the **Setup Assistant** when something required is missing (it's a
 | Item | How |
 | --- | --- |
 | Rosetta | `softwareupdate --install-rosetta`, after macOS asks for an administrator password. |
-| Wine | The latest Wine Staging (or Devel) build from [Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds) releases, checked against GitHub's SHA-256 digest. |
-| winetricks | The `winetricks` script from the latest [Winetricks](https://github.com/Winetricks/winetricks) release. |
+| Wine | The newest Wine Staging (or Devel) build the community repository's sources list ([Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds)), checked against its listed SHA-256. Other builds (CrossOver-based, Sikarugir) are downloaded when a recipe names them, and games that are missing theirs are listed with **Get What Your Games Need**. |
+| winetricks | The `winetricks` script from the newest [Winetricks](https://github.com/Winetricks/winetricks) release the sources list, checked the same way. |
 | cabextract | `brew install cabextract`, if Homebrew is installed. |
 | D3DMetal | Not downloadable for you: Apple's license requires you to download the Game Porting Toolkit yourself. The assistant links to Apple's download page and imports the disk image. |
 
@@ -98,7 +100,7 @@ The CLI has the same steps: `distiller recipe inspect`, `recipe create`, `recipe
 
 ## Browsing community recipes
 
-The **Community** tab lists the games in the [community catalogue](https://nullfx.github.io/distiller/games/). Search by title, publisher or description, filter by genre, graphics layer and rating, and sort by title, rating or most recently reported, as on the website. Click one to see its page before installing: screenshots from contributors' test runs, the game's details and links, and each recipe with its rating for Macs like yours, its settings, the recipe file and the reports behind its rating. **Install…** confirms what will be installed and from where.
+The **Community** tab lists the games in the [community catalogue](https://nullfx.github.io/distiller/games/). Search by title, publisher or description, filter by genre, graphics layer and score, and sort by title, score or most recently reported, as on the website. Click one to see its page before installing: screenshots from contributors' test runs, the game's details and links, and each recipe with its score (0–100) and players' stars for Macs like yours, its settings, the recipe file and the reports behind its score. **Install…** confirms what will be installed and from where.
 
 ## Submitting recipes
 

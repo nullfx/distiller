@@ -16,5 +16,5 @@
   <text font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" fill="#6b625b">
     <tspan x="72" y="462">Free and open source, for Apple silicon.</tspan>
   </text>
-  <image x="478" y="88" width="700" height="467" xlink:href="../site/assets/app-library.png"/>
+  <image x="514" y="22" width="670" height="573" xlink:href="../site/assets/app-library.png"/>
 </svg>

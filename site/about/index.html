@@ -39,7 +39,7 @@
         <h1>About Distiller</h1>
         <p class="lede">Distiller is a Mac app for playing Windows games on Apple silicon. It sets each game up with Wine from a <strong>recipe</strong>: a shareable description of exactly what that game needs, proven by other players on Macs like yours. Here's a tour of the app.</p>
         <nav class="tour-nav" aria-label="On this page">
-          <a href="#library">My Library</a> <a href="#community">Community</a> <a href="#game-page">A game's page</a> <a href="#create">Creating a recipe</a> <a href="#workshop">The recipe workshop</a> <a href="#components">Components</a> <a href="#assistant">AI troubleshooting assistant</a>
+          <a href="#library">My Library</a> <a href="#launchers">Steam and Battle.net</a> <a href="#community">Community</a> <a href="#game-page">A game's page</a> <a href="#create">Creating a recipe</a> <a href="#workshop">The recipe workshop</a> <a href="#components">Components</a> <a href="#assistant">AI troubleshooting assistant</a> <a href="#more">Also in Distiller</a>
         </nav>
       </header>
 
@@ -48,6 +48,7 @@
           <h2>My Library</h2>
             <p>Every game you've installed, ready to play. Each one lives in its own bottle (a separate Wine setup, cloned in an instant), so one game's settings never trip up another.</p>
             <p>Each row shows the graphics layer the game runs on, whether its recipe is published in the community catalogue, and when you last played. Switch between a list and a grid of icons, add a game from a recipe file, or create a new recipe with <strong>⌘N</strong>.</p>
+            <p>Right-click a game to edit its recipe, record its frame rate, report how it ran, or make a Mac app that starts it straight from the Dock, Launchpad or Spotlight, without opening Distiller.</p>
         </div>
         <div class="tour-shots">
           <figure class="shot">
@@ -58,23 +59,35 @@
           </figure>
         </div>
       </section>
-      <section class="tour-item flip" id="community">
+      <section class="tour-item flip tall" id="launchers">
         <div class="tour-text">
-          <h2>Community</h2>
-            <p>The community catalogue, inside the app: games with recipes other players have proven, rated from Platinum to Borked by how they ran on real Macs.</p>
-            <p>Search by title, publisher or description, and filter by genre, graphics layer and rating, or sort by rating or the most recent reports, just like the <a href="../games/">games page</a> on this site. Browsing never needs an account.</p>
+          <h2>Steam and Battle.net</h2>
+            <p>Install Steam or Battle.net like any game. Every game you then install in it, whether from Distiller or in the launcher's own window, appears in your library under the launcher, with its own icon: <strong>Play</strong> starts it through the launcher, <strong>Stop</strong> ends just that game, and uninstalling goes through the launcher too.</p>
+            <p>Choose how Steam opens (its library or Big Picture) and whether Friends signs you in. A Steam game's recipe installs through the Steam you already have, with its own launch options.</p>
         </div>
         <div class="tour-shots">
           <figure class="shot">
-            <img src="../assets/about/community.png" alt="The Community tab: a search field, genre, graphics layer, rating and sort menus, and two games with their ratings" width="1080" height="720" loading="lazy" decoding="async">
+            <img src="../assets/app-library.png" alt="Battle.net and Steam in My Library, each with the games it installed beneath it" width="790" height="676" loading="lazy" decoding="async">
+          </figure>
+        </div>
+      </section>
+      <section class="tour-item flip" id="community">
+        <div class="tour-text">
+          <h2>Community</h2>
+            <p>The community catalogue, inside the app: games with recipes other players have proven, each with a score from 0 to 100 from players' reports (measured frame rates, crashes and their 1 to 5 star ratings) on real Macs.</p>
+            <p>Search by title, publisher or description, and filter by genre, graphics layer and score, or sort by score or the most recent reports, just like the <a href="../games/">games page</a> on this site. Browsing never needs an account.</p>
+        </div>
+        <div class="tour-shots">
+          <figure class="shot">
+            <img src="../assets/about/community.png" alt="The Community tab: a search field, genre, graphics layer, rating and sort menus, and two games" width="1080" height="720" loading="lazy" decoding="async">
           </figure>
         </div>
       </section>
       <section class="tour-item" id="game-page">
         <div class="tour-text">
           <h2>A game's page</h2>
-            <p>Click a game to see everything before you install it: who makes it, what it's about, and the recipe that works best on a Mac like yours, with the rating it earned from Macs like yours.</p>
-            <p>Each recipe lists its settings in plain terms (Wine version, graphics layer, Windows version, winetricks components, environment and launch options), with the recipe file itself, a table of how it runs on different Macs, and every report behind its rating. <strong>Install…</strong> shows exactly what will happen and asks first; games always install from their publisher's official installer.</p>
+            <p>Click a game to see everything before you install it: who makes it, what it's about, and the recipe that works best on a Mac like yours, with the score it earned from Macs like yours.</p>
+            <p>Each recipe lists its settings in plain terms (Wine version, graphics layer, Windows version, winetricks components, environment and launch options), with the recipe file itself, a table of how it runs on different Macs, and every report behind its score: the player's stars, the frame rate Distiller measured and whether it crashed. <strong>Install…</strong> shows exactly what will happen and asks first; games always install from their publisher's official installer.</p>
         </div>
         <div class="tour-shots">
           <figure class="shot">
@@ -83,7 +96,7 @@
           </figure>
         </div>
       </section>
-      <section class="tour-item flip" id="create">
+      <section class="tour-item flip tall" id="create">
         <div class="tour-text">
           <h2>Creating a recipe</h2>
             <p>Have a game that isn't in the catalogue yet? <strong>Create Recipe…</strong> starts from what you have: a game already on your Mac (a GOG download, a disc, a copy from a Windows PC), a Windows installer, or an empty bottle you set up yourself.</p>
@@ -95,7 +108,7 @@
           </figure>
         </div>
       </section>
-      <section class="tour-item" id="workshop">
+      <section class="tour-item tall" id="workshop">
         <div class="tour-text">
           <h2>The recipe workshop</h2>
             <p>Every game you add opens in the workshop, where you get it running: choose the program to launch, adjust the settings, edit the recipe file directly or in your own editor, run installers and Wine's tools in the game's bottle, and press <strong>Play</strong> to test.</p>
@@ -111,7 +124,7 @@
         <div class="tour-text">
           <h2>Components</h2>
             <p>The building blocks games run on: Wine builds, graphics layers that translate DirectX to Metal (D3DMetal, DXMT, and DXVK with MoltenVK), and winetricks for Windows components.</p>
-            <p>The Setup Assistant installs what's needed on first run, each download checked against its publisher's checksum. D3DMetal comes from your own Game Porting Toolkit download from Apple, which Distiller imports for you. Components are versioned, so a recipe can ask for exactly what it was tested with.</p>
+            <p>The Setup Assistant installs what's needed on first run, and installing a recipe gets whatever else it names (a CrossOver-based or Sikarugir Wine build, say), each download checked against the checksum the community repository lists for it. New versions reach that list as reviewed pull requests, so Distiller never needs a GitHub account to stay up to date. D3DMetal comes from your own Game Porting Toolkit download from Apple, which Distiller imports for you. Components are versioned, so a recipe can ask for exactly what it was tested with, and a game missing its Wine build can get it back with one click.</p>
         </div>
         <div class="tour-shots">
           <figure class="shot">
@@ -119,7 +132,7 @@
           </figure>
         </div>
       </section>
-      <section class="tour-item" id="assistant">
+      <section class="tour-item tall" id="assistant">
         <div class="tour-text">
           <h2>AI troubleshooting assistant</h2>
             <p>When a game won't start, an AI assistant can help work out why. Turn it on in Settings, and Distiller's built-in MCP server lets the AI app you already use (Claude, ChatGPT, or a local model in LM Studio or Ollama) read a game's setup, launch logs and crash dumps, then suggest settings to try.</p>
@@ -129,6 +142,18 @@
           <figure class="shot">
             <img src="../assets/about/assistant.png" alt="The Connect an AI Assistant window: the server command, tabs for Claude Desktop, Claude Code, ChatGPT, LM Studio, Ollama and other apps, and a configuration snippet to copy" width="720" height="808" loading="lazy" decoding="async">
           </figure>
+        </div>
+      </section>
+
+      <section class="tour-more" id="more">
+        <h2>Also in Distiller</h2>
+        <div class="features">
+          <div class="feature"><h3>Try other setups</h3><p>In a game's Bottle settings, <strong>Setups</strong> tries it with another Wine build or graphics layer beside its own: a copy of its bottle, so nothing changes until you choose <strong>Use This Setup</strong>, and you can switch back. For Steam and Battle.net games the setup is the launcher's, and Distiller tells you which games share it.</p></div>
+          <div class="feature"><h3>Record performance</h3><p><strong>Record Performance…</strong> times every frame while you play, with Apple's Metal performance HUD kept invisible: average frame rate, 1% lows, frame times and a timeline, to compare setups or include in a report.</p></div>
+          <div class="feature"><h3>Reports with a score</h3><p>After a game's first session, Distiller asks once whether to share it. A report is your stars, whether it crashed and, if you recorded it, its measured frame rates; it's scored 0 to 100 and filed for you when you're signed in to GitHub.</p></div>
+          <div class="feature"><h3>Shortcut apps</h3><p>Make a Mac app for any game, with its icon, that starts it without opening Distiller. Keep it in the Dock, and the game shows up in macOS's Games app.</p></div>
+          <div class="feature"><h3>Review contributions</h3><p>Collaborators on the community repository can test pull requests (new Wine versions, sources and recipes) in a workspace apart from their games, then approve them or ask for changes from inside Distiller.</p></div>
+          <div class="feature"><h3>⌘ as Ctrl</h3><p>⌘C, ⌘V and other shortcuts work in Windows programs, and Option can act as Alt, so copy and paste work as you'd expect.</p></div>
         </div>
       </section>
 
