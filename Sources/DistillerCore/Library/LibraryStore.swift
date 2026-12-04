@@ -59,6 +59,9 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
     /// Other setups being tried for the game (another Wine, another graphics layer), each in a
     /// bottle of its own unless it only changes the graphics layer (`DistillerEngine+Trials`).
     public var trials: [GameTrial]?
+    /// When Distiller asked to share the game with the community (after its first session), so
+    /// it asks once.
+    public var shareAskedAt: Date?
 
     public struct Rebuild: Codable, Equatable, Sendable, Hashable {
         public var previousBottleID: String
@@ -90,6 +93,7 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, recipe, overrides, authored, submission, rebuild, trials
+        case shareAskedAt = "share_asked_at"
         case launchedBy = "launched_by"
         case launcherOptions = "launcher_options"
         case legacySteam = "steam"
@@ -251,14 +255,16 @@ public enum DiagnosticLaunch {
 /// Settings for a launch whose frame rate is measured. Apple's Metal performance HUD logs
 /// each frame's present interval and GPU time to the game's standard error about once a
 /// second (`metal-HUD: <first frame>,<a>,<b>,<interval ms>,<gpu ms>,…`); a transparent
-/// overlay keeps it out of sight (hiding the HUD stops the logging too). Metal only:
-/// D3DMetal, DXMT and DXVK through MoltenVK; WineD3D draws with OpenGL, which the HUD
-/// doesn't see. Applied as local overrides for one launch; never saved to a recipe.
+/// overlay keeps it out of sight (hiding the HUD stops the logging too). The HUD sees Metal
+/// only (D3DMetal, DXMT, DXVK through MoltenVK); for WineD3D, which draws with OpenGL, Wine's
+/// `fps` debug channel reports its frame rate about every 1.5 s (`FrameLog.parseWineD3D`).
+/// Applied as local overrides for one launch; never saved to a recipe.
 public enum MeasuredLaunch {
     public static let environment: [String: String] = [
         "MTL_HUD_ENABLED": "1",
         "MTL_HUD_LOG_ENABLED": "1",
         "MTL_HUD_OPACITY": "0",
+        "WINEDEBUG": "-all,+fps",
     ]
 }
 
@@ -311,5 +317,15 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
         self.hasIcon = hasIcon
         self.captures = captures
         self.sharedCaptures = sharedCaptures
+    }
+}
+
+extension Game {
+    /// What sharing the game means: submitting the player's own recipe, or reporting how a
+    /// community recipe ran.
+    public enum ShareKind: Sendable { case submitRecipe, report }
+
+    public var shareKind: ShareKind {
+        isAuthored && submission == nil ? .submitRecipe : .report
     }
 }
