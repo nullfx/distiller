@@ -103,7 +103,7 @@ public final class CommunityClient: @unchecked Sendable {
     }
 
     /// The web form's options for each rating, as in `.github/ISSUE_TEMPLATE/report.yml`.
-    public static let starOptions = [1: "1 - unplayable", 2: "2 - poor", 3: "3 - playable", 4: "4 - good", 5: "5 - excellent"]
+    public static let starOptions = [0: "0 - unplayable", 1: "1 - very poor", 2: "2 - poor", 3: "3 - playable", 4: "4 - good", 5: "5 - excellent"]
 
     /// A link to the repository's report issue form with everything filled in, for players
     /// not signed in to GitHub (not measured: the form can't carry the frame rates).
@@ -124,7 +124,7 @@ public final class CommunityClient: @unchecked Sendable {
             URLQueryItem(name: "title", value: "Report: \(gameSlug)/\(recipeID) on \(hardware.hardwareKey)"),
             URLQueryItem(name: "game_slug", value: gameSlug),
             URLQueryItem(name: "recipe_id", value: recipeID),
-            URLQueryItem(name: "stars", value: Self.starOptions[min(max(stars, 1), 5)]),
+            URLQueryItem(name: "stars", value: Self.starOptions[min(max(stars, 0), 5)]),
             URLQueryItem(name: "crashed", value: crashed ? "Yes" : "No"),
             URLQueryItem(name: "chip", value: hardware.chip),
             URLQueryItem(name: "chip_family", value: hardware.chipFamily),

@@ -632,7 +632,7 @@ struct CommunityCommand: AsyncParsableCommand {
         @Argument(help: "The game ID, from 'distiller games'.")
         var game: String
 
-        @Option(help: "Your rating of how it was to play, 1 to 5 stars.")
+        @Option(help: "Your rating of how it was to play, 0 (unplayable) to 5 stars.")
         var stars: Int
 
         @Flag(help: "The game crashed or had to be quit.")
@@ -649,7 +649,7 @@ struct CommunityCommand: AsyncParsableCommand {
                 gameSlug: entry.recipe.game.slug,
                 recipeID: entry.recipe.id,
                 hardware: engine.hardware,
-                stars: min(max(stars, 1), 5),
+                stars: min(max(stars, 0), 5),
                 crashed: crashed,
                 wineVersion: stack.map { $0.wine.manifest.composedFrom?.first ?? $0.wine.id },
                 graphicsVersion: stack?.graphics?.id,
@@ -670,7 +670,7 @@ struct CommunityReportCommand: AsyncParsableCommand {
     @Argument(help: "The game ID, from 'distiller games'.")
     var game: String
 
-    @Option(help: "Your rating of how it was to play, 1 to 5 stars.")
+    @Option(help: "Your rating of how it was to play, 0 (unplayable) to 5 stars.")
     var stars: Int
 
     @Flag(help: "The game crashed or had to be quit.")
@@ -686,7 +686,7 @@ struct CommunityReportCommand: AsyncParsableCommand {
     var yes = false
 
     func run() async throws {
-        guard (1...5).contains(stars) else { throw ValidationError("--stars is 1 to 5.") }
+        guard (0...5).contains(stars) else { throw ValidationError("--stars is 0 to 5.") }
         let engine = try makeEngine()
         let entry = try findGame(game, in: engine)
         guard let token = KeychainTokenStore().load() else {

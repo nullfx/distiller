@@ -87,5 +87,12 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual(items["gpu_cores"], "18")
         XCTAssertEqual(items["rosetta"], "true")
         XCTAssertNil(items["graphics_version"])
+
+        let unplayable = client.reportURL(
+            gameSlug: "example-dx11-game", recipeID: "d3dmetal", hardware: Macs.m3Pro, stars: 0, crashed: true,
+            wineVersion: nil, graphicsVersion: nil, notes: ""
+        )
+        let unplayableItems = URLComponents(url: unplayable, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(unplayableItems.first { $0.name == "stars" }?.value, "0 - unplayable", "0 stars is one of the form's options")
     }
 }

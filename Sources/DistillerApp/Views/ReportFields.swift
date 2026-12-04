@@ -2,7 +2,7 @@ import SwiftUI
 import DistillerCommunity
 import DistillerCore
 
-/// The player's part of a report: their rating (1–5 stars), whether the game crashed, which
+/// The player's part of a report: their rating (0–5 stars), whether the game crashed, which
 /// recorded session (Record Performance) to include, and notes. Shared by Report How It Ran…
 /// and the Submit window.
 struct ReportFields: View {
@@ -45,16 +45,26 @@ struct ReportFields: View {
     }
 }
 
-/// One to five stars, chosen by clicking.
+/// Zero to five stars, chosen by clicking: the slashed circle is 0 (unplayable), and clicking
+/// the only lit star again also goes back to 0.
 struct StarRatingPicker: View {
     @Binding var stars: Int
-    static let labels = [1: "Unplayable", 2: "Poor", 3: "Playable", 4: "Good", 5: "Excellent"]
+    static let labels = [0: "Unplayable", 1: "Very poor", 2: "Poor", 3: "Playable", 4: "Good", 5: "Excellent"]
 
     var body: some View {
         HStack(spacing: 4) {
+            Button {
+                stars = 0
+            } label: {
+                Image(systemName: "circle.slash")
+                    .foregroundStyle(stars == 0 ? Color.red : Color.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("0 stars: \(Self.labels[0] ?? "")")
+            .accessibilityLabel("0 stars")
             ForEach(1...5, id: \.self) { value in
                 Button {
-                    stars = value
+                    stars = (value == 1 && stars == 1) ? 0 : value
                 } label: {
                     Image(systemName: value <= stars ? "star.fill" : "star")
                         .foregroundStyle(value <= stars ? Color.yellow : Color.secondary)
