@@ -3,7 +3,7 @@ import Yams
 import DistillerCore
 
 /// A report of how a recipe ran on this Mac, in the format of the recipes repository's
-/// `schema/report.schema.json` (schema 2): the player's rating (1–5 stars), whether the game
+/// `schema/report.schema.json` (schema 2): the player's rating (0–5 stars), whether the game
 /// crashed, and, when they recorded the session (`PerformanceRecord`), its measured frame
 /// rates. Sent as an issue (`RecipeSubmitter.fileReport`) or with a recipe's pull request.
 public struct ReportDraft: Equatable, Sendable {
@@ -44,11 +44,11 @@ public struct ReportDraft: Equatable, Sendable {
 /// A report's 0–100 score, the same as the recipes repository's `scripts/scoring.py`:
 /// performance 60 (40 × average FPS up to 60 / 60 + 20 × 1% low up to 45 / 45), smoothness 20
 /// (share of frames at 30 FPS or faster), stability 10 (unless it crashed), rating 10 (2 per
-/// star). Unmeasured: stability and rating only, scaled to 100.
+/// star, 0 to 5 stars). Unmeasured: stability and rating only, scaled to 100.
 public enum ReportScore {
     public static func score(stars: Int, crashed: Bool, measured: PerformanceSummary?) -> Double {
         let stability = crashed ? 0.0 : 10.0
-        let rating = 2.0 * Double(min(max(stars, 1), 5))
+        let rating = 2.0 * Double(min(max(stars, 0), 5))
         guard let measured else { return round1((stability + rating) * 5) }
         let performance = 40 * min(measured.fpsAverage, 60) / 60 + 20 * min(measured.fps1PercentLow, 45) / 45
         let smooth = min(100, measured.histogram.prefix(6).reduce(0, +))
@@ -121,7 +121,7 @@ extension SubmissionPlan {
 
         var object: [(String, ReportYAML)] = [
             ("schema", .int(2)), ("game", .string(gameSlug)), ("recipe", .string(recipeID)),
-            ("stars", .int(min(max(report.stars, 1), 5))), ("crashed", .bool(report.crashed)), ("hardware", .map(hardwareFields)),
+            ("stars", .int(min(max(report.stars, 0), 5))), ("crashed", .bool(report.crashed)), ("hardware", .map(hardwareFields)),
         ]
         var components: [(String, ReportYAML)] = []
         if let wine = report.wineVersion ?? report.recording?.wine { components.append(("wine", .string(String(wine.prefix(80))))) }

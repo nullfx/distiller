@@ -2,7 +2,7 @@ import SwiftUI
 import DistillerCommunity
 import DistillerCore
 
-/// The player's part of a report: their rating (1–5 stars), whether the game crashed, which
+/// The player's part of a report: their rating (0–5 stars), whether the game crashed, which
 /// recorded session (Record Performance) to include, and notes. Shared by Report How It Ran…
 /// and the Submit window.
 struct ReportFields: View {
@@ -45,25 +45,41 @@ struct ReportFields: View {
     }
 }
 
-/// One to five stars, chosen by clicking.
+/// Zero to five stars, between "Unplayable" and "Excellent": click a star to rate; click the only
+/// lit star again, or "Unplayable", for 0 (no stars lit).
 struct StarRatingPicker: View {
     @Binding var stars: Int
-    static let labels = [1: "Unplayable", 2: "Poor", 3: "Playable", 4: "Good", 5: "Excellent"]
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(1...5, id: \.self) { value in
-                Button {
-                    stars = value
-                } label: {
-                    Image(systemName: value <= stars ? "star.fill" : "star")
-                        .foregroundStyle(value <= stars ? Color.yellow : Color.secondary)
-                }
+        HStack(spacing: 6) {
+            Button("Unplayable") { stars = 0 }
                 .buttonStyle(.plain)
-                .help("\(value) star\(value == 1 ? "" : "s"): \(Self.labels[value] ?? "")")
-                .accessibilityLabel("\(value) star\(value == 1 ? "" : "s")")
+                .font(.caption)
+                .foregroundStyle(stars == 0 ? Color.primary : Color.secondary)
+                .help("0 stars")
+            HStack(spacing: 4) {
+                ForEach(1...5, id: \.self) { value in
+                    Button {
+                        stars = (value == 1 && stars == 1) ? 0 : value
+                    } label: {
+                        Image(systemName: value <= stars ? "star.fill" : "star")
+                            .foregroundStyle(value <= stars ? Color.yellow : Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(value) star\(value == 1 ? "" : "s")")
+                }
             }
-            Text(Self.labels[stars] ?? "").font(.caption).foregroundStyle(.secondary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Rating")
+            .accessibilityValue("\(stars) of 5 stars")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: stars = min(stars + 1, 5)
+                case .decrement: stars = max(stars - 1, 0)
+                @unknown default: break
+                }
+            }
+            Text("Excellent").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

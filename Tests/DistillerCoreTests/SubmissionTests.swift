@@ -170,6 +170,14 @@ final class SubmissionPlanTests: XCTestCase {
         slow.histogram = [0, 0, 0, 0, 0, 50, 30, 20]
         XCTAssertEqual(ReportScore.score(stars: 3, crashed: true, measured: slow), 42.7)
         XCTAssertEqual(ReportScore.score(stars: 4, crashed: false, measured: nil), 90)
+        // test_zero_stars_score_no_rating_points: 0 stars is 0 of the rating's 10 points.
+        XCTAssertEqual(ReportScore.score(stars: 0, crashed: true, measured: nil), 0)
+        XCTAssertEqual(ReportScore.score(stars: 0, crashed: false, measured: full), 90)
+    }
+
+    func testZeroStarsAreWrittenAsZero() throws {
+        let yaml = try SubmissionPlan.reportYAML(ReportDraft(stars: 0, crashed: true), recipe: shareableRecipe(), hardware: Macs.m1Air, date: Date())
+        XCTAssertTrue(yaml.contains("stars: 0\n"), yaml)
     }
 
     func testReportIssueCarriesTheReport() throws {
