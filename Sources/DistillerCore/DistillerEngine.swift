@@ -47,7 +47,12 @@ public final class DistillerEngine: @unchecked Sendable {
     /// as the one that made the bottle, at the same or a newer version. Wine upgrades a
     /// bottle in place but can't safely go back, and other kinds of Wine may not read it.
     public func chooseWine(for resolved: ResolvedRecipe, bottle: Bottle? = nil) throws -> InstalledComponent {
-        let candidates = components.wineCandidates(for: resolved.runner)
+        var candidates = components.wineCandidates(for: resolved.runner)
+        if bottle == nil {
+            // A new bottle: not a version its source says doesn't work, if there's another.
+            let usable = usableWineCandidates(for: resolved.runner)
+            if !usable.isEmpty { candidates = usable }
+        }
         guard !candidates.isEmpty else {
             let minimum = resolved.runner.minVersion.map { " \($0) or later" } ?? ""
             let family = resolved.runner.family == "any" ? "" : "\(resolved.runner.family) "

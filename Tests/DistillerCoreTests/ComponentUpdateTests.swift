@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import DistillerCore
 
-/// Serves GitHub release listings by path, for update checks.
+/// Serves files by path (the published sources, release listings), for update checks.
 final class FakeReleases: URLProtocol {
     nonisolated(unsafe) static var responses: [String: String] = [:]
 
@@ -163,47 +163,65 @@ final class ComponentUpdateTests: XCTestCase {
 
     // MARK: Checking
 
-    func testFindsNewerReleasesOfInstalledComponents() async throws {
+    /// The published sources with these versions (oldest first) for the tags given.
+    func catalogue(_ versions: [String: [String]], problems: [String: String] = [:]) throws -> String {
+        let sources = ComponentSources.builtIn.map { source -> ComponentSource in
+            guard let listed = versions[source.tag] else { return source }
+            var copy = source
+            copy.versions = listed.map { version in
+                ComponentSource.Version(version: version, url: (source.allowedURLPrefix ?? "https://example.com/") + "\(version)/file.tar.xz",
+                                        sha256: String(repeating: "a", count: 64), problem: problems["\(source.tag)@\(version)"])
+            }
+            return copy
+        }
+        return String(decoding: try JSONEncoder().encode(ComponentCatalogue(components: sources)), as: UTF8.self)
+    }
+
+    let cataloguePath = ComponentCatalogue.publishedURL.path
+
+    func testFindsNewerVersionsOfInstalledComponents() async throws {
         try add("wine-staging", "11.20", kind: .wine, family: "winehq")
         try add("dxvk-macos", "1.10.3-20230507-repack", kind: .graphics, provides: .dxvk)
         try add("winetricks", "20250102", kind: .winetricks)
-        FakeReleases.responses = [
-            "/repos/Gcenx/macOS_Wine_builds/releases": FakeReleases.releases([("11.21", "wine-staging-11.21-osx64.tar.xz")]),
-            "/repos/Gcenx/DXVK-macOS/releases": FakeReleases.releases([("v1.10.3-20230507-repack", "dxvk-macOS-async-v1.10.3-20230507-repack-builtin.tar.gz")]),
-            "/repos/Winetricks/winetricks/releases/latest": #"{"tag_name":"20260125","draft":false,"prerelease":false,"assets":[]}"#,
-        ]
+        FakeReleases.responses = [cataloguePath: try catalogue([
+            "wine-staging": ["11.20", "11.21"], "wine-devel": ["11.30"],
+            "dxvk-macos": ["1.10.3-20230507-repack"], "winetricks": ["20250102", "20260125"],
+        ])]
         let setup = EnvironmentSetup(engine: engine, session: FakeReleases.session())
         let check = await setup.checkForUpdates()
         XCTAssertEqual(check.failures, [:])
         XCTAssertEqual(check.updates.map(\.id), ["wine-staging", "winetricks"])
         XCTAssertEqual(check.updates.first?.availableVersion, "11.21")
         XCTAssertEqual(check.updates.first?.installedVersion, "11.20")
-        // Components that aren't installed (Wine Devel, DXMT) aren't checked.
+        XCTAssertEqual(check.updates.first?.version.url, "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.21/file.tar.xz")
+        // Components that aren't installed (Wine Devel, DXMT) aren't offered.
+        XCTAssertEqual(engine.componentSources.source(tag: "wine-staging")?.versions.count, 2, "The downloaded catalogue is kept")
         XCTAssertNotNil(StorageSettings.load(fromSupportFolder: engine.paths.root).lastComponentCheck)
         XCTAssertFalse(setup.isUpdateCheckDue())
+    }
+
+    func testAVersionWithAProblemIsntOffered() async throws {
+        try add("wine-staging", "11.20", kind: .wine, family: "winehq")
+        FakeReleases.responses = [cataloguePath: try catalogue(["wine-staging": ["11.20", "11.21"]], problems: ["wine-staging@11.21": "Crashes at start."])]
+        let check = await EnvironmentSetup(engine: engine, session: FakeReleases.session()).checkForUpdates()
+        XCTAssertEqual(check.updates, [])
     }
 
     func testAHeldComponentIsShownButNotInstalledAutomatically() async throws {
         let old = try add("wine-staging", "11.19", kind: .wine, family: "winehq")
         try add("wine-staging", "11.20", kind: .wine, family: "winehq")
         try engine.components.makeActive(old)
-        FakeReleases.responses = [
-            "/repos/Gcenx/macOS_Wine_builds/releases": FakeReleases.releases([("11.21", "wine-staging-11.21-osx64.tar.xz")]),
-        ]
+        FakeReleases.responses = [cataloguePath: try catalogue(["wine-staging": ["11.21"]])]
         let check = await EnvironmentSetup(engine: engine, session: FakeReleases.session()).checkForUpdates()
         XCTAssertEqual(check.updates.first?.heldVersion, "11.19")
         XCTAssertEqual(EnvironmentSetup.automatic(check.updates), [])
     }
 
-    func testASourceThatFailsDoesntStopTheOthers() async throws {
+    func testWithoutTheCatalogueTheLastOneIsUsed() async throws {
         try add("wine-staging", "11.20", kind: .wine, family: "winehq")
-        try add("winetricks", "20250102", kind: .winetricks)
-        FakeReleases.responses = [
-            "/repos/Winetricks/winetricks/releases/latest": #"{"tag_name":"20260125","draft":false,"prerelease":false,"assets":[]}"#,
-        ]
         let check = await EnvironmentSetup(engine: engine, session: FakeReleases.session()).checkForUpdates()
-        XCTAssertEqual(check.updates.map(\.id), ["winetricks"])
-        XCTAssertNotNil(check.failures["Wine Staging"])
+        XCTAssertNotNil(check.failures["Published sources"])
+        XCTAssertEqual(check.updates.map(\.id), ["wine-staging"], "From the sources built into Distiller")
     }
 
     func testChecksAreDueDailyUnlessTurnedOff() throws {

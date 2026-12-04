@@ -28,6 +28,7 @@ struct Distiller: AsyncParsableCommand {
             LogsCommand.self,
             PerformanceCommand.self,
             SourcesCommand.self,
+            ReviewCommand.self,
             AppCommand.self,
         ]
     )
@@ -37,7 +38,6 @@ extension ComponentKind: ExpressibleByArgument {}
 extension CPUArch: ExpressibleByArgument {}
 extension GraphicsBackend: ExpressibleByArgument {}
 extension GraphicsPlacement: ExpressibleByArgument {}
-extension PlayabilityTier: ExpressibleByArgument {}
 
 func makeEngine() throws -> DistillerEngine {
     try DistillerEngine()
@@ -339,6 +339,9 @@ struct InstallCommand: AsyncParsableCommand {
         commandName: "install",
         abstract: "Install a game from a recipe file.",
         discussion: """
+            First, everything the recipe needs that isn't on this Mac (its Wine build, graphics layer and \
+            winetricks) is downloaded from the versions its sources list and checked against their SHA-256. \
+            A source labelled as including Apple's D3DMetal is downloaded only after you confirm (or with --yes). \
             Supply files and folders the recipe asks for with --file <id>=<path> and --folder <id>=<path>, \
             for example --file installer=~/Downloads/setup.exe. A file the recipe has you download from \
             its publisher's page (user_download) is asked for if you don't give it: download it in your \
@@ -358,9 +361,15 @@ struct InstallCommand: AsyncParsableCommand {
     @Flag(help: "Link user_folder folders instead of copying them.")
     var link = false
 
+    @Flag(help: "Don't ask before downloading a source labelled as including Apple's D3DMetal.")
+    var yes = false
+
     func run() async throws {
         let engine = try makeEngine()
         let loaded = try RecipeLoader.load(from: URL(fileURLWithPath: recipe))
+        if SteamLibrary.gameAppID(in: loaded) == nil {
+            try await prepareComponents(for: loaded, engine: engine, confirmed: yes)
+        }
         if SteamLibrary.gameAppID(in: loaded) != nil {
             switch try engine.installSteamGame(loaded) {
             case .alreadyInstalled(let game):
@@ -398,11 +407,40 @@ struct InstallCommand: AsyncParsableCommand {
     }
 }
 
+/// Prints what `recipe` needs and downloads what's missing (asking first for sources labelled
+/// as including D3DMetal). Throws with the reasons when something can't be had.
+func prepareComponents(for recipe: Recipe, engine: DistillerEngine, confirmed: Bool) async throws {
+    let plan = engine.componentPlan(for: recipe)
+    print("Needs:")
+    for need in plan.needs {
+        switch need.state {
+        case .installed(let name): print("  \(need.title): \(name), installed")
+        case .download(let source, let version): print("  \(need.title): \(source.name) \(version.version), to download")
+        case .describe(let missing): print("  \(need.title): no source provides the \(missing.tag) family")
+        case .unavailable(let reason): print("  \(need.title): \(reason)")
+        }
+    }
+    if let missing = plan.toDescribe.first {
+        throw ValidationError("Distiller doesn't know where \(missing.tag) Wine builds come from. Add its source (a components/wine/<tag>.yaml file) with: distiller sources add <file>, or install the recipe in the app, which helps you describe it.")
+    }
+    guard plan.problems.isEmpty else { throw ExitCode.failure }
+    let labelled = plan.includesD3DMetal
+    if !labelled.isEmpty, !confirmed {
+        print("\(labelled.map(\.name).joined(separator: ", ")) includes Apple's D3DMetal. Its publisher answers for distributing it under Apple's terms; Distiller doesn't host or provide it. Download it? [y/N] ", terminator: "")
+        guard let answer = readLine()?.lowercased(), answer == "y" || answer == "yes" else {
+            throw ValidationError("Cancelled. Nothing was downloaded.")
+        }
+    }
+    if !plan.downloads.isEmpty {
+        try await EnvironmentSetup(engine: engine).installDownloads(of: plan) { print("  \($0)") }
+    }
+}
+
 struct GamesCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "games",
         abstract: "List the games in your library.",
-        subcommands: [List.self, GameLinkFolder.self, GameIconCommand.self, GameVersionsCommand.self, GameRestoreCommand.self, GameRebuildCommand.self, SteamOptionsCommand.self, ShortcutCommand.self],
+        subcommands: [List.self, GameLinkFolder.self, GameIconCommand.self, GameVersionsCommand.self, GameRestoreCommand.self, GameRebuildCommand.self, SteamOptionsCommand.self, ShortcutCommand.self, GameRepairCommand.self, GameSetupsCommand.self],
         defaultSubcommand: List.self
     )
 
@@ -546,7 +584,7 @@ struct CommunityCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "community",
         abstract: "Browse shared recipes and report results.",
-        subcommands: [Refresh.self, Search.self, ReportLink.self]
+        subcommands: [Refresh.self, Search.self, CommunityReportCommand.self, ReportLink.self]
     )
 
     struct Refresh: AsyncParsableCommand {
@@ -576,8 +614,9 @@ struct CommunityCommand: AsyncParsableCommand {
             for game in matches {
                 print(game.title)
                 for ranked in RecipeRanker.rank(game.recipes, for: engine.hardware) {
-                    let tier = ranked.tier?.displayName ?? "Unrated"
-                    print("  \(ranked.recipe.id)\t\(tier)\t\(ranked.evidence)\t\(ranked.recipe.path)")
+                    let score = ranked.rating.map { "score \(Int($0.rounded()))" } ?? "not rated"
+                    let stars = ranked.recipe.summary.stars.map { String(format: ", %.1f stars", $0) } ?? ""
+                    print("  \(ranked.recipe.id)\t\(score)\(stars)\t\(ranked.evidence)\t\(ranked.recipe.path)")
                 }
             }
         }
@@ -586,17 +625,17 @@ struct CommunityCommand: AsyncParsableCommand {
     struct ReportLink: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "report-link",
-            abstract: "Print a pre-filled GitHub link for reporting how a game ran."
+            abstract: "Print a pre-filled GitHub link for reporting how a game ran, without signing in (not measured)."
         )
 
         @Argument(help: "The game ID, from 'distiller games'.")
         var game: String
 
-        @Option(help: "platinum, gold, silver, bronze or borked.")
-        var tier: PlayabilityTier
+        @Option(help: "Your rating of how it was to play, 1 to 5 stars.")
+        var stars: Int
 
-        @Option(help: "Average frames per second, if you measured it.")
-        var fps: Double?
+        @Flag(help: "The game crashed or had to be quit.")
+        var crashed = false
 
         @Option(help: "Anything others should know.")
         var notes: String = ""
@@ -609,14 +648,60 @@ struct CommunityCommand: AsyncParsableCommand {
                 gameSlug: entry.recipe.game.slug,
                 recipeID: entry.recipe.id,
                 hardware: engine.hardware,
-                tier: tier,
-                averageFPS: fps,
+                stars: min(max(stars, 1), 5),
+                crashed: crashed,
                 wineVersion: stack.map { $0.wine.manifest.composedFrom?.first ?? $0.wine.id },
                 graphicsVersion: stack?.graphics?.id,
                 notes: notes
             )
             print(url.absoluteString)
         }
+    }
+}
+
+struct CommunityReportCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "report",
+        abstract: "Report how a game ran: your rating, whether it crashed, and its latest recorded session (measured), filed with your GitHub sign-in.",
+        discussion: "Record a session first with Record Performance in the app, or: distiller launch <game> --measure. Not signed in? Use: distiller community report-link"
+    )
+
+    @Argument(help: "The game ID, from 'distiller games'.")
+    var game: String
+
+    @Option(help: "Your rating of how it was to play, 1 to 5 stars.")
+    var stars: Int
+
+    @Flag(help: "The game crashed or had to be quit.")
+    var crashed = false
+
+    @Flag(help: "Leave out the recorded session (the report isn't measured).")
+    var unmeasured = false
+
+    @Option(help: "Anything others should know.")
+    var notes: String = ""
+
+    @Flag(help: "File it without asking.")
+    var yes = false
+
+    func run() async throws {
+        guard (1...5).contains(stars) else { throw ValidationError("--stars is 1 to 5.") }
+        let engine = try makeEngine()
+        let entry = try findGame(game, in: engine)
+        guard let token = KeychainTokenStore().load() else {
+            throw ValidationError("Sign in first (distiller github login), or report without measurements: distiller community report-link \(game) --stars \(stars)")
+        }
+        let draft = reportDraft(for: entry, engine: engine, stars: stars, crashed: crashed, notes: notes, measured: !unmeasured)
+        let issue = try RecipeSubmitter.reportIssue(draft, gameSlug: entry.recipe.game.slug, recipeID: entry.recipe.id,
+                                                    gameTitle: entry.title, hardware: engine.hardware)
+        print(issue.title + "\n\n" + issue.body)
+        if !yes {
+            print("File this on GitHub? [y/N] ", terminator: "")
+            guard let answer = readLine()?.lowercased(), answer == "y" || answer == "yes" else { throw ValidationError("Not filed.") }
+        }
+        let url = try await RecipeSubmitter(repository: .default, token: token)
+            .fileReport(draft, gameSlug: entry.recipe.game.slug, recipeID: entry.recipe.id, gameTitle: entry.title, hardware: engine.hardware)
+        print("Filed: \(url.absoluteString)")
     }
 }
 
@@ -745,5 +830,182 @@ struct ShortcutCommand: AsyncParsableCommand {
         let made = try await engine.createShortcut(for: entry, program: program, at: destination,
                                                    distillerApp: app.pathExtension == "app" ? app : nil)
         print("Made \(made.path). Open it to start \(entry.title).")
+    }
+}
+
+/// Gets what games in the library need that isn't installed, such as the Wine family a game's
+/// bottle was made with after it was removed.
+struct GameRepairCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "repair",
+        abstract: "Download what your games need that isn't installed (such as the Wine their bottles were made with)."
+    )
+
+    @Argument(help: "A game ID (default: every game).")
+    var game: String?
+
+    @Flag(help: "Don't ask before downloading a source labelled as including Apple's D3DMetal.")
+    var yes = false
+
+    func run() async throws {
+        let engine = try makeEngine()
+        var needs = engine.libraryNeeds()
+        if let game {
+            guard let found = engine.library.load().first(where: { $0.id == game }) else {
+                throw ValidationError("No game \(game). See: distiller games")
+            }
+            let owner = found.launchedBy?.launcherID ?? found.id
+            needs = needs.filter { $0.games.contains { $0.id == owner } }
+        }
+        if needs.isEmpty {
+            print(game == nil ? "Your games have everything they need." : "\(game!) has everything it needs.")
+            return
+        }
+        for need in needs {
+            switch need.need.state {
+            case .download(let source, let version): print("\(need.gameNames): \(source.name) \(version.version), to download")
+            case .unavailable(let reason): print("\(need.gameNames): \(reason)")
+            case .describe(let missing): print("\(need.gameNames): no source provides the \(missing.tag) family")
+            case .installed: break
+            }
+        }
+        let downloads = needs.filter { $0.need.download != nil }
+        guard !downloads.isEmpty else { throw ExitCode.failure }
+        let labelled = downloads.compactMap { $0.need.download?.source }.filter { $0.containsD3DMetal == true }
+        if !labelled.isEmpty, !yes {
+            print("\(labelled.map(\.name).joined(separator: ", ")) includes Apple's D3DMetal. Its publisher answers for distributing it under Apple's terms; Distiller doesn't host or provide it. Download it? [y/N] ", terminator: "")
+            guard let answer = readLine()?.lowercased(), answer == "y" || answer == "yes" else { throw ValidationError("Cancelled. Nothing was downloaded.") }
+        }
+        try await EnvironmentSetup(engine: engine).installLibraryNeeds(downloads) { print("  \($0)") }
+        print("Done.")
+    }
+}
+
+/// Trying other setups for a game (another Wine, another graphics layer), as in the app's
+/// Bottle ▸ Setups.
+struct GameSetupsCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "setups",
+        abstract: "Try a game with another Wine or graphics layer, play it, then use a setup or discard it.",
+        subcommands: [List.self, Try.self, Play.self, Use.self, Discard.self, Wines.self]
+    )
+
+    static func game(_ id: String, engine: DistillerEngine) throws -> Game {
+        guard let game = engine.library.load().first(where: { $0.id == id }) else { throw ValidationError("No game \(id). See: distiller games") }
+        return game
+    }
+
+    static func trial(_ id: String, of game: Game) throws -> GameTrial {
+        // A launcher's game: its setups are the launcher's.
+        let owner = (try? makeEngine())?.trialOwner(for: game) ?? game
+        guard let trial = owner.trials?.first(where: { $0.id == id }) else {
+            throw ValidationError("\(game.title) has no setup \(id). See: distiller games setups list \(game.id)")
+        }
+        return trial
+    }
+
+    struct List: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "List a game's setups, with their best recordings.")
+        @Argument(help: "The game ID.") var game: String
+
+        func run() throws {
+            let engine = try makeEngine()
+            let game = try GameSetupsCommand.game(game, engine: engine)
+            let records = engine.performanceRecords(for: game.id)
+            func best(_ wine: String, _ graphics: GraphicsBackend) -> String {
+                let layer = graphics == .wined3d ? nil : engine.components.graphicsLayer(graphics)?.id
+                guard let top = records.filter({ $0.wine == wine && $0.graphics == layer }).map(\.summary).max(by: { $0.fpsAverage < $1.fpsAverage }) else {
+                    return "not recorded"
+                }
+                return "best \(Int(top.fpsAverage.rounded())) FPS, 1% low \(Int(top.fps1PercentLow.rounded()))"
+            }
+            if let stack = try? engine.selectStack(for: game) {
+                let wine = stack.wine.manifest.composedFrom?.first ?? stack.wine.id
+                let graphics = engine.resolve(game.recipe, overrides: game.overrides).graphics
+                print("(the game's)\t\(wine) + \(graphics.displayName)\t\(best(wine, graphics))")
+            }
+            let sharing = engine.gamesSharingSetup(with: game)
+            if !sharing.isEmpty {
+                print("These are \(engine.trialOwner(for: game).title)'s setups; using one also changes: " + sharing.map(\.title).joined(separator: ", "))
+            }
+            for trial in engine.trialOwner(for: game).trials ?? [] {
+                print("\(trial.id)\t\(trial.label)\t\(best(trial.wine, trial.graphics))")
+            }
+        }
+    }
+
+    struct Wines: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "List the Wine builds a setup can use (installed, or to download).")
+        func run() throws {
+            for wine in try makeEngine().trialWines() {
+                print("\(wine.id)\t\(wine.family)\t\(wine.displayName)\(wine.isInstalled ? "" : " (to download)")")
+            }
+        }
+    }
+
+    struct Try: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Make a setup to try: a copy of the game's bottle with another Wine (or its own bottle, for another graphics layer).")
+        @Argument(help: "The game ID.") var game: String
+        @Option(help: "The Wine build, id@version (see: distiller games setups wines).") var wine: String
+        @Option(help: "wined3d, dxvk, dxmt or d3dmetal.") var graphics: GraphicsBackend = .wined3d
+        @Flag(help: "Install the recipe again into a fresh bottle instead of copying the game's bottle.") var reinstall = false
+
+        func run() async throws {
+            let engine = try makeEngine()
+            let game = try GameSetupsCommand.game(game, engine: engine)
+            guard let choice = engine.trialWines().first(where: { $0.id == wine }) else {
+                throw ValidationError("\(wine) isn't a Wine build Distiller has or can download. See: distiller games setups wines")
+            }
+            var supplied = UserSupplied()
+            if reinstall { supplied = (try? engine.rebuildItems(for: game)) ?? UserSupplied() }
+            let trial = try await engine.createTrial(for: game, wine: choice, graphics: graphics, reinstall: reinstall, supplied: supplied) { print("  \($0)") }
+            print("Made \(trial.label) (\(trial.id)). Play it with: distiller games setups play \(game.id) \(trial.id)")
+        }
+    }
+
+    struct Play: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Play a setup and wait for the game to exit.")
+        @Argument(help: "The game ID.") var game: String
+        @Argument(help: "The setup's ID.") var setup: String
+        @Flag(help: "Record the frame rate, as launch --measure does.") var measure = false
+
+        func run() async throws {
+            let engine = try makeEngine()
+            let game = try GameSetupsCommand.game(game, engine: engine)
+            let played = engine.trialGame(game, try GameSetupsCommand.trial(setup, of: game))
+            let process = try engine.launch(played, measured: measure)
+            process.waitUntilExit()
+        }
+    }
+
+    struct Use: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Use a setup for the game (its own bottle is kept until you keep or switch back, as after a rebuild).")
+        @Argument(help: "The game ID.") var game: String
+        @Argument(help: "The setup's ID.") var setup: String
+
+        func run() throws {
+            let engine = try makeEngine()
+            let game = try GameSetupsCommand.game(game, engine: engine)
+            let sharing = engine.gamesSharingSetup(with: game)
+            if !sharing.isEmpty {
+                print("This also changes " + sharing.map(\.title).joined(separator: ", ") + " (they share one bottle).")
+            }
+            let updated = try engine.useTrial(game, try GameSetupsCommand.trial(setup, of: game))
+            print("\(updated.title) now uses \(updated.recipe.stack.runner.source ?? updated.recipe.stack.runner.family) \(updated.recipe.stack.runner.version ?? "") with \(updated.recipe.stack.graphics.displayName).")
+            if updated.rebuild != nil { print("Its previous bottle is kept: distiller games rebuild \(updated.id) --keep (or --switch-back)") }
+        }
+    }
+
+    struct Discard: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Discard a setup (and its bottle, if it has one of its own).")
+        @Argument(help: "The game ID.") var game: String
+        @Argument(help: "The setup's ID.") var setup: String
+
+        func run() throws {
+            let engine = try makeEngine()
+            let game = try GameSetupsCommand.game(game, engine: engine)
+            try engine.discardTrial(game, try GameSetupsCommand.trial(setup, of: game))
+            print("Discarded.")
+        }
     }
 }

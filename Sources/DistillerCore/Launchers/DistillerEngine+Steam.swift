@@ -104,9 +104,12 @@ extension DistillerEngine {
                     base.launch?.args = args
                 }
                 let aligned = Self.aligned(base, with: launcher.recipe)
-                if aligned != game.recipe {
+                // The launcher's bottle, too: it changes when the launcher is rebuilt or uses
+                // another setup.
+                if aligned != game.recipe || game.bottleID != launcher.bottleID {
                     var updated = game
                     updated.recipe = aligned
+                    updated.bottleID = launcher.bottleID
                     try? library.upsert(updated)
                 }
             }

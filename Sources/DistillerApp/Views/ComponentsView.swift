@@ -24,6 +24,8 @@ struct ComponentsView: View {
                 }
             }
 
+            if !model.libraryNeeds.isEmpty { LibraryNeedsSection() }
+
             ComponentUpdateNotices()
 
             ForEach(ComponentKind.allCases, id: \.self) { kind in
@@ -105,6 +107,8 @@ struct ComponentsView: View {
         if model.isCheckingForUpdates { return "Checking for updates…" }
         let count = model.componentUpdates.count
         if count > 0 { return count == 1 ? "1 update available" : "\(count) updates available" }
+        let needed = model.libraryNeeds.count
+        if needed > 0 { return needed == 1 ? "Your games need 1 component" : "Your games need \(needed) components" }
         guard let date = model.lastComponentCheck else { return "" }
         return "Up to date · checked \(date.formatted(.relative(presentation: .named)))"
     }
@@ -351,4 +355,39 @@ struct ImportWineSheet: View {
 struct PendingImport: Identifiable {
     let url: URL
     var id: String { url.absoluteString }
+}
+
+/// What the library's games need that isn't installed, with a way to get it: shown in
+/// Components and the setup assistant.
+struct LibraryNeedsSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Section {
+            ForEach(model.libraryNeeds) { need in
+                VStack(alignment: .leading, spacing: 2) {
+                    if let (source, version) = need.need.download {
+                        Text("\(source.name) \(version.version)").font(.headline)
+                        Text("For \(need.gameNames) (\(need.need.title))").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text(need.need.title).font(.headline)
+                        if case .unavailable(let reason) = need.need.state {
+                            Text("\(need.gameNames): \(reason)").font(.caption).foregroundStyle(.orange)
+                        } else if case .describe(let missing) = need.need.state {
+                            Text("\(need.gameNames): no source provides the \(missing.tag) family. Install a recipe that names it to describe where it comes from.")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                    }
+                }
+            }
+            if model.libraryNeeds.contains(where: { $0.need.download != nil }) {
+                Button("Get What Your Games Need") { model.getLibraryNeeds() }
+                    .disabled(model.busyMessage != nil)
+            }
+        } header: {
+            Text("Your games need")
+        } footer: {
+            Text("Downloaded from each component's publisher and checked against its published checksum.")
+        }
+    }
 }

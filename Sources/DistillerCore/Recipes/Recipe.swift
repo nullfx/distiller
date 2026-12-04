@@ -123,25 +123,33 @@ public struct PublicInstaller: Codable, Equatable, Sendable {
     }
 }
 
-public struct RunnerRequirement: Codable, Equatable, Sendable {
-    /// "crossover", "winehq", "gptk", or "any".
+public struct RunnerRequirement: Codable, Equatable, Hashable, Sendable {
+    /// The Wine family, such as "winehq", "crossover" or "sikarugir" (a published source provides
+    /// it), or "any".
     public var family: String
     public var minVersion: String?
     public var arch: CPUArch?
+    /// Pins a Wine source of the family (its tag, such as "wine-staging"); without it the
+    /// family's recommended source.
+    public var source: String?
+    /// Pins an exact version the source lists, for games that only work with it.
+    public var version: String?
 
     enum CodingKeys: String, CodingKey {
-        case family, arch
+        case family, arch, source, version
         case minVersion = "min_version"
     }
 
-    public init(family: String, minVersion: String? = nil, arch: CPUArch? = nil) {
+    public init(family: String, minVersion: String? = nil, arch: CPUArch? = nil, source: String? = nil, version: String? = nil) {
         self.family = family
         self.minVersion = minVersion
         self.arch = arch
+        self.source = source
+        self.version = version
     }
 }
 
-public struct StackSpec: Codable, Equatable, Sendable {
+public struct StackSpec: Codable, Equatable, Hashable, Sendable {
     public var runner: RunnerRequirement
     public var graphics: GraphicsBackend
     public var sync: SyncMode?

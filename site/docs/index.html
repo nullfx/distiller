@@ -41,8 +41,14 @@
         <a href="#installing">Installing games</a>
         <a href="#your-games">Adding your own games</a>
         <a href="#graphics">Graphics layers and tuning</a>
+        <a href="#wine">Wine builds and components</a>
+        <a href="#launchers">Steam and Battle.net</a>
+        <a href="#setups">Trying other setups</a>
+        <a href="#performance">Recording performance</a>
+        <a href="#shortcuts">Shortcut apps</a>
         <a href="#sharing">Sharing a recipe</a>
         <a href="#reports">Reporting how it ran</a>
+        <a href="#reviewing">Reviewing contributions</a>
         <a href="#recipes">The recipe format</a>
         <a href="#assistant">Troubleshooting assistant</a>
         <a href="#safety">Safety and privacy</a>
@@ -62,7 +68,7 @@
           <p>The <strong>Setup Assistant</strong> opens when something required is missing. It first asks where to keep Wine builds and bottles: the support folder, or a larger external drive (APFS or Mac OS Extended). Then it checks for and installs:</p>
           <ul>
             <li><strong>Rosetta</strong>, which today's Wine builds need (macOS asks for an administrator password).</li>
-            <li><strong>Wine</strong>: a recent Wine build for macOS, downloaded from its publisher's releases and checked against the published checksum.</li>
+            <li><strong>Wine</strong>: a recent Wine build for macOS (Wine Staging by default), downloaded from its publisher and checked against the checksum the community repository lists for it.</li>
             <li><strong>winetricks</strong> and <strong>cabextract</strong>, for Windows components such as fonts and runtimes.</li>
             <li><strong>DXMT</strong> and <strong>DXVK</strong>, open-source graphics layers.</li>
             <li><strong>D3DMetal</strong>, Apple's graphics layer, which Distiller never downloads for you: Apple's licence requires you to download the Game Porting Toolkit yourself. The assistant links to Apple's page and imports the disk image you downloaded.</li>
@@ -71,8 +77,8 @@
 
         <section id="installing">
           <h2>Installing games</h2>
-          <p>Find a game on the <a href="../games/">Games</a> page or in the app's <strong>Community</strong> tab. Recipes are ranked by how they ran on Macs like yours.</p>
-          <p><strong>Install in Distiller</strong> on a game's page opens Distiller with that recipe. Distiller looks the recipe up in the catalogue itself, shows what it will do (which publisher's installer it downloads, from where) and waits for you to click Install. It then makes a new bottle, applies the recipe's settings and runs the game's official installer. The game appears in your Library; double-click it to play.</p>
+          <p>Find a game on the <a href="../games/">Games</a> page or in the app's <strong>Community</strong> tab. Recipes are ranked by their score (0 to 100, from players' reports) on Macs like yours.</p>
+          <p><strong>Install in Distiller</strong> on a game's page opens Distiller with that recipe. Distiller looks the recipe up in the catalogue itself, shows what it will do (which publisher's installer it downloads, from where) and waits for you to click Install. It then gets the Wine build and graphics layer the recipe names if you don't have them, makes a new bottle, applies the recipe's settings and runs the game's official installer. The game appears in your Library; double-click it to play.</p>
           <p class="callout">Links from the website only ever name a game and a recipe in the catalogue. A link can't make Distiller install anything without your confirmation, or install anything that isn't in the catalogue.</p>
         </section>
 
@@ -91,12 +97,41 @@
           <h2>Graphics layers and tuning</h2>
           <p>Windows games draw with Direct3D; a graphics layer translates that for your Mac:</p>
           <ul>
-            <li><strong>D3DMetal</strong> (Apple, from your Game Porting Toolkit download): Direct3D 9–12 on Metal.</li>
-            <li><strong>DXMT</strong>: Direct3D 10 and 11 on Metal.</li>
-            <li><strong>DXVK</strong>: Direct3D 9–11 on Vulkan, through MoltenVK.</li>
-            <li><strong>WineD3D</strong>: Wine's own, through OpenGL; the most compatible and usually the slowest.</li>
+            <li><strong>D3DMetal</strong> (Apple, from your Game Porting Toolkit download): Direct3D 10–12 on Metal, for 64-bit games.</li>
+            <li><strong>DXMT</strong>: Direct3D 10 and 11 on Metal, 32- and 64-bit.</li>
+            <li><strong>DXVK for macOS</strong>: Direct3D 10 and 11 on Vulkan, through MoltenVK.</li>
+            <li><strong>WineD3D</strong>: Wine's own, through OpenGL. Direct3D 9 and older games always use it, whichever layer the recipe names (the layers above don't handle them), and how well it runs depends a lot on the Wine build: CrossOver-based builds such as Sikarugir's often run older games much more smoothly.</li>
           </ul>
           <p>D3DMetal and DXMT need a Wine build that exports the macOS driver's functions; Distiller checks each Wine build and only offers the layers it can run. <strong>Performance &amp; display</strong> in the workshop has curated options, such as asynchronous shader compilation and frame-rate limits for DXVK, MetalFX upscaling for DXMT, and the Metal performance HUD. Each one is a recipe setting, so it's shared with the recipe.</p>
+        </section>
+
+        <section id="wine">
+          <h2>Wine builds and components</h2>
+          <p>Recipes name a Wine family: <code>winehq</code> (WineHQ's releases, built for macOS by Gcenx; Wine Staging is the default), <code>crossover</code> (built from CodeWeavers' published CrossOver sources) or <code>sikarugir</code>, and can pin an exact build and version when a game needs one. Steam's and Battle.net's windows need a CrossOver-based build. Where each build, graphics layer and winetricks comes from, and the exact versions Distiller may download with their checksums, is listed in the <a href="https://github.com/nullfx/distiller-recipes/tree/main/components">community repository</a>; new versions arrive there as reviewed pull requests, so Distiller never needs a GitHub account to install or update them.</p>
+          <p>Installing a recipe gets whatever it names that isn't on your Mac first. If a game loses its Wine build (removed by mistake, say), its row in your library offers <strong>Get</strong> the build it needs, and Components and the Setup Assistant list what your games need with <strong>Get What Your Games Need</strong>. A version known not to work is never chosen by itself. <strong>Components</strong> also checks for newer versions once a day, and keeps each game on the build its bottle was made with until it's safe to move.</p>
+        </section>
+
+        <section id="launchers">
+          <h2>Steam and Battle.net</h2>
+          <p>Install Steam or Battle.net from its recipe like any game. Every game you then install in it, in Distiller or in the launcher's own window, appears in your library under the launcher, with its own icon. <strong>Play</strong> starts it through the launcher (starting the launcher first if needed), <strong>Stop</strong> ends just that game, and uninstalling goes through the launcher. In Steam's settings, choose whether it opens to its library or Big Picture, and whether Friends signs you in.</p>
+          <p>A Steam game's recipe (one that starts Steam with <code>-applaunch</code>) installs through the Steam you already have: Distiller asks Steam to install the game, and when Steam has finished it appears under Steam with the recipe's launch options. A launcher's games share its bottle, so their Wine, graphics layer and Windows settings are the launcher's.</p>
+        </section>
+
+        <section id="setups">
+          <h2>Trying other setups</h2>
+          <p>In a game's settings, <strong>Bottle ▸ Setups ▸ Try Another Setup…</strong> tries it with another Wine build and graphics layer beside its own. Changing only the graphics layer uses the game's own bottle; another Wine gets a copy of it (free on APFS), or, if that Wine can't open the copy, the recipe installed again. Play each setup and record its frame rate to compare. <strong>Use This Setup</strong> makes it the game's (your copy of its recipe changes too, ready to share), and <strong>Switch Back</strong> undoes it until you choose <strong>Keep New Bottle</strong>.</p>
+          <p>For a Steam or Battle.net game, the setup is the launcher's: Distiller says so, names the games that share the bottle, and asks before using it, since it changes them all.</p>
+        </section>
+
+        <section id="performance">
+          <h2>Recording performance</h2>
+          <p><strong>Record Performance…</strong> (right-click a game) starts it ready to record and opens a small panel with the live frame rate. Set the game's resolution and detail first, get past loading screens, then <strong>Start Recording</strong> and play for a couple of minutes. Distiller times every frame with Apple's Metal performance HUD, kept invisible: average frame rate, 1% and 0.1% lows, frame times, a frame-rate histogram and a per-minute timeline. Recordings stay on your Mac until you include one in a report.</p>
+          <p>The HUD sees games drawing with Metal (D3DMetal, DXMT, DXVK). For games drawing with OpenGL through WineD3D, Distiller reads Wine's own frame-rate estimate instead, every 1.5 seconds; those are approximate and aren't counted as measured in reports. Games started through Steam can't be recorded yet.</p>
+        </section>
+
+        <section id="shortcuts">
+          <h2>Shortcut apps</h2>
+          <p><strong>Create Shortcut App…</strong> (right-click a game) makes a small Mac app, with the game's icon, that starts the game without opening Distiller: keep it in the Dock, Launchpad or Applications. The game then also appears in macOS's Games app. If something stops it from starting, the shortcut says why and offers to open Distiller.</p>
         </section>
 
         <section id="sharing">
@@ -114,7 +149,12 @@
 
         <section id="reports">
           <h2>Reporting how it ran</h2>
-          <p>After you play, <strong>Report How It Ran…</strong> opens a pre-filled form on GitHub: a rating from Platinum to Borked, optional frames per second, and notes. Reports include your Mac's chip, GPU cores, memory and macOS version, and nothing else about you. They decide how recipes are ranked for Macs like yours.</p>
+          <p><strong>Report How It Ran…</strong> (right-click a game) sends your rating (1 to 5 stars), whether the game crashed, notes, and, if you recorded a session with <strong>Record Performance…</strong>, its measured frame rates. Signed in to GitHub, Distiller files it for you; otherwise it opens a pre-filled form (not measured). Reports include your Mac's chip, GPU cores, memory and macOS version, and nothing else about you. Each report scores 0 to 100 (performance 60, smoothness 20, stability 10, your rating 10; unmeasured reports from stability and rating), and a recipe's score, the average of its reports', ranks it for Macs like yours. After a game's first session, Distiller asks once whether to share it (submit your recipe, or report how it ran); you can turn the question off, and always share later from the game's right-click menu.</p>
+        </section>
+
+        <section id="reviewing">
+          <h2>Reviewing contributions</h2>
+          <p>Collaborators on <a href="https://github.com/nullfx/distiller-recipes">distiller-recipes</a> see <strong>Review Pull Requests</strong> in the Community tab: open pull requests that add Wine versions (the repository's update workflow opens these daily), sources or recipes. Each shows what it changes, with anything unusual pointed out, such as a new publisher or a changed checksum. <strong>Check</strong> downloads a new version, matches its checksum and makes a bottle with it; <strong>Install for Testing…</strong> installs a recipe from the pull request. All of it happens apart from your own games and is removed with <strong>Done Reviewing</strong>. <strong>Approve</strong> or <strong>Request Changes</strong> posts your review on GitHub with what you tested; merging stays on GitHub.</p>
         </section>
 
         <section id="recipes">

@@ -13,15 +13,39 @@ public struct FrameBatch: Equatable, Sendable {
     public var intervals: [Double]
     /// Each frame's GPU time, in ms.
     public var gpuTimes: [Double]
+    /// From WineD3D's frame-rate trace (an average over about 1.5 s), not each frame's time.
+    public var approximate = false
 
     public static func == (lhs: FrameBatch, rhs: FrameBatch) -> Bool {
         lhs.pid == rhs.pid && lhs.firstFrame == rhs.firstFrame && lhs.summary == rhs.summary
-            && lhs.intervals == rhs.intervals && lhs.gpuTimes == rhs.gpuTimes
+            && lhs.intervals == rhs.intervals && lhs.gpuTimes == rhs.gpuTimes && lhs.approximate == rhs.approximate
     }
 }
 
 public enum FrameLog {
     static let marker = "metal-HUD:"
+    /// WineD3D's frame-rate trace (Wine's `fps` debug channel, on for measured launches):
+    /// `<thread>:trace:fps:<function> <swapchain> @ approx 59.94fps`, about every 1.5 s. Games
+    /// drawing with OpenGL through WineD3D (Direct3D 9 and older without a layer) report only
+    /// this, since the Metal HUD doesn't see OpenGL.
+    static let wineD3DMarker = ":fps:"
+    static let wineD3DPeriodMs = 1500.0
+
+    /// Reads a WineD3D frame-rate line as a batch of equal frames over its period.
+    public static func parseWineD3D(_ line: Substring) -> FrameBatch? {
+        guard line.contains("trace:fps:"), let approx = line.range(of: "@ approx "),
+              let end = line[approx.upperBound...].range(of: "fps") else { return nil }
+        guard let fps = Double(line[approx.upperBound..<end.lowerBound]), fps.isFinite, fps > 0, fps < 10_000 else { return nil }
+        let count = max(1, Int((fps * wineD3DPeriodMs / 1000).rounded()))
+        // Each present can be reported twice (OpenGL's wglSwapBuffers and WineD3D's present),
+        // so each reporter (function and swapchain) is kept apart like a process: the recorder
+        // uses the one that reported most, never the sum.
+        let reporter = line[line.range(of: "trace:fps:")!.upperBound..<approx.lowerBound].trimmingCharacters(in: .whitespaces)
+        var batch = FrameBatch(pid: -abs(reporter.hashValue % 1_000_000) - 1, firstFrame: 0, summary: (0, 0),
+                               intervals: Array(repeating: 1000 / fps, count: count), gpuTimes: [])
+        batch.approximate = true
+        return batch
+    }
     /// Present intervals above this are pauses (a debugger, a suspended Mac), not frames.
     static let longestFrameMs = 60_000.0
 
@@ -78,8 +102,10 @@ public final class FrameLogStream: @unchecked Sendable {
             let line = pending[pending.startIndex..<newline]
             pending.removeSubrange(pending.startIndex...newline)
             if skipping { skipping = false; continue }
-            if let text = String(data: line, encoding: .utf8), text.contains(FrameLog.marker),
-               let batch = FrameLog.parse(Substring(text)) {
+            guard let text = String(data: line, encoding: .utf8) else { continue }
+            if text.contains(FrameLog.marker), let batch = FrameLog.parse(Substring(text)) {
+                batches.append(batch)
+            } else if text.contains(FrameLog.wineD3DMarker), let batch = FrameLog.parseWineD3D(Substring(text)) {
                 batches.append(batch)
             }
         }

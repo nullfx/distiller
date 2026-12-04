@@ -234,6 +234,7 @@ struct RecipeWorkshopView: View {
                 } header: {
                     Text("Bottle")
                 }
+                SetupsSection(game: game)
             }
             .formStyle(.grouped)
         } else {
@@ -252,6 +253,7 @@ struct RecipeWorkshopView: View {
             }
             RestorePointSection(game: game)
             RebuildSection(game: game)
+            SetupsSection(game: game)
             GameVersionsSection(game: game)
             Section("Wine tools") {
                 ForEach(WineTool.allCases, id: \.self) { tool in

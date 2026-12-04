@@ -21,6 +21,7 @@ struct CommunityView: View {
 
 private struct CommunityGameList: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         @Bindable var model = model
@@ -64,6 +65,14 @@ private struct CommunityGameList: View {
         .navigationTitle("Community")
         .searchable(text: $model.communityQuery, prompt: "Search games, publishers, descriptions")
         .toolbar {
+            if model.canReviewPullRequests {
+                Button {
+                    openWindow(id: ReviewView.windowID)
+                } label: {
+                    Label("Review Pull Requests", systemImage: "checklist")
+                }
+                .help("Test pull requests to the community repository, then approve them or ask for changes")
+            }
             Button {
                 model.refreshCommunity()
             } label: {
@@ -146,15 +155,14 @@ private struct CommunityFilterBar: View {
     }
 
     private var ratingPicker: some View {
-        Picker("Rating", selection: filter.minimumTier) {
-            Text("Any rating").tag(PlayabilityTier?.none)
-            Text("Platinum").tag(PlayabilityTier?.some(.platinum))
-            Text("Gold or better").tag(PlayabilityTier?.some(.gold))
-            Text("Silver or better").tag(PlayabilityTier?.some(.silver))
-            Text("Bronze or better").tag(PlayabilityTier?.some(.bronze))
+        Picker("Score", selection: filter.minimumScore) {
+            Text("Any score").tag(Int?.none)
+            ForEach(CatalogueFilter.scoreSteps, id: \.self) { step in
+                Text("Score \(step) or more").tag(Int?.some(step))
+            }
         }
         .labelsHidden()
-        .help("Rating")
+        .help("Score (0 to 100, from players' reports)")
     }
 
     private var sortPicker: some View {
@@ -184,7 +192,7 @@ private struct CommunityGameRow: View {
                     Text(facts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 HStack(spacing: 8) {
-                    TierBadge(tier: game.summary?.tier, reports: game.summary?.reports ?? 0)
+                    ScoreBadge(summary: game.summary)
                     Text(game.recipes.count == 1 ? "1 recipe" : "\(game.recipes.count) recipes")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -266,7 +274,7 @@ struct CommunityGameView: View {
                 if !facts.isEmpty {
                     Text(facts.joined(separator: " · ")).foregroundStyle(.secondary)
                 }
-                TierBadge(tier: game.summary?.tier, reports: game.summary?.reports ?? 0)
+                ScoreBadge(summary: game.summary)
             }
         }
     }
@@ -362,9 +370,9 @@ struct CommunityGameView: View {
     /// The game's recipes, best for this Mac first (in catalogue order if the Mac is unknown).
     private func ranked(_ game: IndexGame) -> [RecipeEntry] {
         guard let hardware = model.hardware else {
-            return game.recipes.map { RecipeEntry(recipe: $0, tier: $0.summary.tier, evidence: nil) }
+            return game.recipes.map { RecipeEntry(recipe: $0, rating: $0.summary.rating, evidence: nil) }
         }
-        return RecipeRanker.rank(game.recipes, for: hardware).map { RecipeEntry(recipe: $0.recipe, tier: $0.tier, evidence: $0.evidence) }
+        return RecipeRanker.rank(game.recipes, for: hardware).map { RecipeEntry(recipe: $0.recipe, rating: $0.rating, evidence: $0.evidence) }
     }
 
     private func loadDetail(_ game: IndexGame) async {
@@ -381,7 +389,8 @@ struct CommunityGameView: View {
 /// A recipe in a game's page, with the rating that applies to this Mac.
 struct RecipeEntry {
     var recipe: IndexRecipe
-    var tier: PlayabilityTier?
+    /// The score (0–100) for this Mac's kind of Mac, weighted by how alike the reporting Macs are.
+    var rating: Double?
     /// How the rating was worked out ("2 reports from Macs like yours").
     var evidence: String?
 }
@@ -411,7 +420,7 @@ private struct CommunityRecipeCard: View {
                         let name = entry.recipe.name.flatMap { $0 == game.title ? nil : $0 }
                         Text(name.map { "\($0) (\(entry.recipe.id))" } ?? entry.recipe.id).font(.headline)
                         HStack(spacing: 8) {
-                            TierBadge(tier: entry.tier, reports: entry.recipe.summary.reports)
+                            ScoreBadge(summary: entry.rating.map { ReportSummary(reports: entry.recipe.summary.reports, measuredReports: entry.recipe.summary.measuredReports, rating: $0, stars: entry.recipe.summary.stars) } ?? entry.recipe.summary)
                             Text(CatalogueText.graphics(entry.recipe.graphics))
                                 .font(.caption)
                                 .padding(.horizontal, 6).padding(.vertical, 1)
@@ -493,13 +502,13 @@ private struct CommunityRecipeCard: View {
                 Text("How it runs on different Macs").font(.subheadline.bold())
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
                     GridRow {
-                        Text("Mac"); Text("Rating"); Text("Reports"); Text("Median FPS")
+                        Text("Mac"); Text("Score"); Text("Reports"); Text("Median FPS")
                     }
                     .font(.caption).foregroundStyle(.secondary)
                     ForEach(rows, id: \.key) { key, summary in
                         GridRow {
                             Text(CatalogueText.hardware(key))
-                            TierBadge(tier: summary.tier, reports: 0)
+                            ScoreBadge(summary: summary)
                             Text("\(summary.reports)").monospacedDigit()
                             Text(summary.medianFPS.map { String(Int($0.rounded())) } ?? "—").monospacedDigit()
                         }
@@ -517,8 +526,13 @@ private struct CommunityRecipeCard: View {
                 ForEach(Array(reports.prefix(50).enumerated()), id: \.offset) { _, report in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 8) {
-                            TierBadge(tier: report.tier, reports: 0)
-                            Text([report.date, report.hardwareKey.map(CatalogueText.hardware), report.fpsAverage.map { "\(Int($0.rounded())) FPS" }]
+                            if let score = report.score { Text("\(Int(score.rounded()))").font(.callout.weight(.semibold)).monospacedDigit() }
+                            if let stars = report.stars {
+                                Text(String(repeating: "★", count: stars) + String(repeating: "☆", count: 5 - min(stars, 5))).foregroundStyle(.yellow)
+                            }
+                            Text([report.date, report.hardwareKey.map(CatalogueText.hardware),
+                                  report.fpsAverage.map { "\(Int($0.rounded())) FPS" } ?? "not measured",
+                                  report.crashed == true ? "crashed" : nil]
                                 .compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -546,32 +560,6 @@ private struct CommunityRecipeCard: View {
 }
 
 // MARK: - Shared pieces
-
-/// A rating with its colour ("● Gold · 3 reports"), or "Not rated".
-struct TierBadge: View {
-    let tier: PlayabilityTier?
-    var reports = 0
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text((tier?.displayName ?? "Not rated") + (reports > 0 ? " · \(reports) report\(reports == 1 ? "" : "s")" : ""))
-        }
-        .font(.caption)
-        .help(tier?.explanation ?? "No reports yet")
-    }
-
-    private var color: Color {
-        switch tier {
-        case .platinum: return Color(red: 0.55, green: 0.65, blue: 0.78)
-        case .gold: return Color(red: 0.85, green: 0.65, blue: 0.13)
-        case .silver: return Color(white: 0.62)
-        case .bronze: return Color(red: 0.72, green: 0.45, blue: 0.2)
-        case .borked: return .red
-        case nil: return Color(white: 0.5).opacity(0.5)
-        }
-    }
-}
 
 /// A picture from the catalogue, with a placeholder while it loads or when there isn't one.
 struct CommunityPicture<Placeholder: View>: View {

@@ -1,0 +1,206 @@
+import SwiftUI
+import DistillerCore
+
+/// Workshop ▸ Bottle ▸ Setups: the game's own setup and the others being tried (another Wine,
+/// another graphics layer), each playable and recordable, with its best recording, to choose
+/// the one that runs best.
+struct SetupsSection: View {
+    @Environment(AppModel.self) private var model
+    let game: Game
+    @State private var isChoosing = false
+
+    /// Whose setups these are: a launcher's game shares the launcher's bottle.
+    private var owner: Game { model.engine?.trialOwner(for: game) ?? game }
+    /// Everyone else a change affects (the launcher and its other games).
+    private var sharing: [Game] { model.engine?.gamesSharingSetup(with: game) ?? [] }
+    private var isBusy: Bool {
+        model.running[owner.id] != nil || model.running[game.id] != nil || model.isLauncherActive(owner) || model.busyMessage != nil
+    }
+
+    private var current: (wine: String, graphics: GraphicsBackend)? {
+        guard let engine = model.engine, let stack = try? engine.selectStack(for: game) else { return nil }
+        let wine = stack.wine.manifest.composedFrom?.first ?? stack.wine.id
+        return (wine, engine.resolve(game.recipe, overrides: game.overrides).graphics)
+    }
+
+    static func names(_ games: [Game]) -> String {
+        let titles = games.map(\.title)
+        switch titles.count {
+        case 0: return ""
+        case 1: return titles[0]
+        case 2...4: return titles.dropLast().joined(separator: ", ") + " and " + titles.last!
+        default: return titles.prefix(3).joined(separator: ", ") + " and \(titles.count - 3) more"
+        }
+    }
+
+    var body: some View {
+        Section {
+            if let current {
+                SetupRow(title: "\(current.wine.replacingOccurrences(of: "@", with: " ")) + \(current.graphics.displayName)",
+                         detail: "The game's setup",
+                         result: model.bestResult(for: game, wine: current.wine, graphics: current.graphics))
+            }
+            if !sharing.isEmpty {
+                Label("These are \(owner.title)'s setups: \(owner.title) and its games share one bottle, so a setup used here changes \(SetupsSection.names(sharing)) too.",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(owner.trials ?? []) { trial in
+                TrialRow(game: game, owner: owner, sharing: sharing, trial: trial)
+            }
+            Button("Try Another Setup…") { isChoosing = true }
+                .disabled(isBusy || owner.rebuild != nil)
+        } header: {
+            Text("Setups")
+        } footer: {
+            Text(owner.rebuild != nil
+                 ? "Keep the new bottle or switch back (above\(owner.id == game.id ? "" : ", in \(owner.title)'s settings")) before trying more setups."
+                 : sharing.isEmpty
+                    ? "Try the game with another Wine or graphics layer, play it, and choose Record Performance… to compare frame rates. Another Wine gets a copy of this bottle; your game's own setup isn't touched until you use another."
+                    : "Try \(owner.title) with another Wine or graphics layer and play \(game.title) with it. Another Wine gets a copy of the whole bottle, with every game in it; nothing changes for them until you use a setup. Quit \(owner.title) before trying one.")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .sheet(isPresented: $isChoosing) {
+            TrySetupSheet(game: game, owner: owner, sharing: sharing)
+        }
+    }
+}
+
+private struct SetupRow<Actions: View>: View {
+    let title: String
+    let detail: String
+    let result: PerformanceSummary?
+    @ViewBuilder var actions: Actions
+
+    init(title: String, detail: String, result: PerformanceSummary?, @ViewBuilder actions: () -> Actions = { EmptyView() }) {
+        self.title = title
+        self.detail = detail
+        self.result = result
+        self.actions = actions()
+    }
+
+    var body: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                if let result {
+                    Text("Best recording: \(Int(result.fpsAverage.rounded())) FPS average, \(Int(result.fps1PercentLow.rounded())) FPS 1% low")
+                        .font(.caption)
+                } else {
+                    Text("Not recorded yet").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            actions
+        }
+    }
+}
+
+private struct TrialRow: View {
+    @Environment(AppModel.self) private var model
+    let game: Game
+    let owner: Game
+    let sharing: [Game]
+    let trial: GameTrial
+    @State private var isConfirmingUse = false
+
+    var body: some View {
+        SetupRow(title: trial.label, detail: method, result: model.bestResult(for: game, wine: trial.wine, graphics: trial.graphics)) {
+            if model.running[game.id] != nil {
+                Button("Stop") { model.stop(game) }
+            } else {
+                if sharing.isEmpty {
+                    Menu("Play") {
+                        Button("Play") { model.playTrial(game, trial) }
+                        Button("Record Performance…") { model.recordTrial(game, trial) }
+                    }
+                    .fixedSize()
+                } else {
+                    Button(model.isLauncher(game) ? "Open" : "Play") { model.playTrial(game, trial) }
+                        .help("Starts \(game.title) with this setup\(model.isLauncher(game) ? "" : ", through \(owner.title)")")
+                }
+                Menu {
+                    Button("Use This Setup") {
+                        if sharing.isEmpty { model.useTrial(game, trial) } else { isConfirmingUse = true }
+                    }
+                    Button("Discard", role: .destructive) { model.discardTrial(game, trial) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Use this setup for the game, or discard it")
+                .confirmationDialog("Use this setup for \(owner.title) and all its games?", isPresented: $isConfirmingUse) {
+                    Button("Use for \(owner.title) and Its Games") { model.useTrial(game, trial) }
+                } message: {
+                    Text("\(owner.title) and its games share one bottle, so \(SetupsSection.names(sharing.filter { $0.id != owner.id } + (game.id == owner.id ? [] : [game]))) will also use \(trial.label). Its previous bottle is kept until you choose Keep New Bottle or Switch Back in \(owner.title)'s settings.")
+                }
+            }
+        }
+    }
+
+    private var method: String {
+        switch trial.method {
+        case .sameBottle: return "Another graphics layer, in the game's bottle"
+        case .clone: return "A copy of the game's bottle"
+        case .reinstall: return "The recipe installed again"
+        }
+    }
+}
+
+/// Choosing a Wine build and graphics layer to try.
+private struct TrySetupSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let game: Game
+    let owner: Game
+    let sharing: [Game]
+    @State private var wineID: String?
+    @State private var graphics: GraphicsBackend = .wined3d
+
+    private var wines: [TrialWine] { model.engine?.trialWines() ?? [] }
+    private var wine: TrialWine? { wines.first { $0.id == wineID } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(sharing.isEmpty ? "Try \(game.title) with another setup" : "Try \(owner.title) with another setup").font(.headline)
+            if !sharing.isEmpty {
+                Text("\(game.title) shares \(owner.title)'s bottle, so this setup is \(owner.title)'s. Trying it doesn't change anything yet; using it would change \(SetupsSection.names(sharing)) as well.")
+                    .font(.callout).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Form {
+                Picker("Wine", selection: $wineID) {
+                    Text("Choose…").tag(String?.none)
+                    ForEach(wines) { wine in
+                        Text("\(wine.displayName) (\(wine.family))\(wine.isInstalled ? "" : ", to download")").tag(Optional(wine.id))
+                    }
+                }
+                Picker("Graphics", selection: $graphics) {
+                    ForEach([GraphicsBackend.wined3d, .dxvk, .dxmt, .d3dmetal], id: \.self) { backend in
+                        Text(backend.displayName).tag(backend)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            Text("DXMT and D3DMetal need a CrossOver-based Wine, such as Sikarugir's. D3DMetal comes from your own Game Porting Toolkit download. Anything missing is downloaded from its publisher and checked first.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Try It") {
+                    if let wine { model.createTrial(for: game, wine: wine, graphics: graphics) }
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(wine == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+    }
+}

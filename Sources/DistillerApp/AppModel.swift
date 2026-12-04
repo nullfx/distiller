@@ -74,6 +74,9 @@ final class AppModel {
     var isImportingRecipe = false
     /// Set after a play session, to offer a compatibility report.
     var gameToReport: Game?
+    /// After a game's first session: share it with the community? (once per game)
+    var shareQuestion: Game?
+    var askToShare = true
 
     // Component updates. See AppModel+ComponentUpdates.swift.
     var componentUpdates: [ComponentUpdate] = []
@@ -118,6 +121,11 @@ final class AppModel {
     /// The account's picture, downloaded once per sign-in. See AppModel+Authoring.swift.
     var githubAvatar: NSImage?
     var signInCode: DeviceCode?
+    /// What the library's games need that isn't installed. See AppModel+Sources.swift.
+    var libraryNeeds: [LibraryNeed] = []
+    /// The signed-in account collaborates on the community repository. See AppModel+Review.swift.
+    var canReviewPullRequests = false
+    var reviewSession: ReviewSession?
     var signInTask: Task<Void, Never>?
 
     func start() async {
@@ -169,6 +177,8 @@ final class AppModel {
         loadMissingPublishedRecipes()
         bottles = engine.bottles.list()
         components = engine.components.installed()
+        let needs = engine.libraryNeeds()
+        if needs != libraryNeeds { libraryNeeds = needs }
         activeComponentIDs = Set(engine.components.activeComponents().map(\.id))
         unusedComponents = engine.unusedComponents()
         var kept: [String: [String]] = [:]
@@ -182,6 +192,7 @@ final class AppModel {
         lastComponentCheck = settings.lastComponentCheck
         restorePointDays = settings.effectiveRestorePointDays
         recordPerformanceAlways = settings.isRecordingPerformanceAlways
+        askToShare = settings.isAskingToShare
         commandAsCtrl = settings.isCommandCtrl
         optionAsAlt = settings.isOptionAlt
         environment = setup?.check()
@@ -248,10 +259,11 @@ final class AppModel {
         }
     }
 
-    func install(_ recipe: Recipe) async throws {
-        guard let engine else { return }
+    /// Installs a recipe into the player's library, or into `target` (a review workspace).
+    func install(_ recipe: Recipe, into target: DistillerEngine? = nil) async throws {
+        guard let engine = target ?? self.engine else { return }
         // A Steam game's recipe: Steam installs it next to itself.
-        if SteamLibrary.gameAppID(in: recipe) != nil {
+        if target == nil, SteamLibrary.gameAppID(in: recipe) != nil {
             switch try engine.installSteamGame(recipe) {
             case .alreadyInstalled(let game):
                 showLibraryNotice("Steam already has \(game.title). Its entry under Steam now has this recipe's options.")
@@ -261,7 +273,8 @@ final class AppModel {
             reload()
             return
         }
-        guard await resolveMissingComponents(for: recipe) else { return }
+        guard await resolveMissingComponents(for: recipe, engine: engine) else { return }
+        guard try await prepareComponents(for: recipe, engine: engine) else { return }
         guard let supplied = await askForUserItems(recipe) else { return }
         // Files downloaded from publishers' pages are cloned into the bottle; remove the
         // temporary copies however the install ends.
@@ -401,8 +414,30 @@ final class AppModel {
             restorePointQuestion = RestorePointQuestion(game: updated, point: point)
             return
         }
-        // Only ask for a report after a real session, not a launch that failed at once.
-        if seconds > 120 { gameToReport = updated }
+        askToShareAfterSession(updated, seconds: seconds)
+    }
+
+    /// After a game's first real session (not a launch that failed at once), asks once whether
+    /// to share it with the community, unless the player said not to ask. Sharing later is in
+    /// the game's right-click menu.
+    func askToShareAfterSession(_ game: Game, seconds: Double) {
+        guard let engine, seconds > 120, askToShare, game.shareAskedAt == nil, !engine.isLauncher(game) else { return }
+        var updated = game
+        updated.shareAskedAt = Date()
+        try? engine.library.upsert(updated)
+        shareQuestion = updated
+    }
+
+    func setAskToShare(_ ask: Bool) {
+        guard let engine else { return }
+        var settings = StorageSettings.load(fromSupportFolder: engine.paths.root)
+        settings.askToShare = ask ? nil : false
+        do {
+            try settings.save(toSupportFolder: engine.paths.root)
+            askToShare = ask
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     func removeGame(_ game: Game) {
@@ -421,6 +456,10 @@ final class AppModel {
             let othersShare = engine.library.load().contains { $0.bottleID == game.bottleID }
             if !othersShare, let bottle = try? engine.bottles.bottle(id: game.bottleID) {
                 try engine.bottles.delete(bottle)
+            }
+            // Setups being tried have bottles of their own.
+            for trial in game.trials ?? [] where trial.bottleID != game.bottleID {
+                if let bottle = try? engine.bottles.bottle(id: trial.bottleID) { try engine.bottles.delete(bottle) }
             }
             // A rebuild not yet decided still has the old bottle.
             if let previous = game.rebuild?.previousBottleID, let bottle = try? engine.bottles.bottle(id: previous) {
@@ -460,19 +499,21 @@ final class AppModel {
         }
     }
 
-    func reportURL(for game: Game, tier: PlayabilityTier, fps: Double?, notes: String) -> URL? {
+    /// The web form for a report, for players not signed in (not measured).
+    func reportURL(for game: Game, draft: ReportDraft) -> URL? {
         guard let engine, let community else { return nil }
-        let stack = try? engine.selectStack(for: game)
         return community.reportURL(
-            gameSlug: game.recipe.game.slug,
-            recipeID: game.recipe.id,
-            hardware: engine.hardware,
-            tier: tier,
-            averageFPS: fps,
-            wineVersion: stack.map { $0.wine.manifest.composedFrom?.first ?? $0.wine.id },
-            graphicsVersion: stack?.graphics?.id,
-            notes: notes
+            gameSlug: game.recipe.game.slug, recipeID: game.recipe.id, hardware: engine.hardware,
+            stars: draft.stars, crashed: draft.crashed,
+            wineVersion: draft.wineVersion, graphicsVersion: draft.graphicsVersion, notes: draft.notes
         )
+    }
+
+    /// Files a report as an issue with the player's GitHub sign-in. Returns the issue's address.
+    func fileReport(for game: Game, draft: ReportDraft) async throws -> URL {
+        guard let engine, let token = tokenStore.load() else { throw GitHubError.notSignedIn }
+        return try await RecipeSubmitter(repository: repository, token: token)
+            .fileReport(draft, gameSlug: game.recipe.game.slug, recipeID: game.recipe.id, gameTitle: game.title, hardware: engine.hardware)
     }
 
     // MARK: Helpers

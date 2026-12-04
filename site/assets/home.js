@@ -1,6 +1,6 @@
 // The home page's "Popular in the catalogue" cards.
 import { coverPath, graphicsName, mediaURL, sortGames } from "./catalogue-data.js";
-import { el, fetchCatalogue, picture, tierBadge } from "./site.js";
+import { el, fetchCatalogue, picture, scoreBadge } from "./site.js";
 
 const featured = document.getElementById("featured");
 
@@ -16,7 +16,7 @@ fetchCatalogue("index.json").then((index) => {
       el("div", { class: "body" },
         picture(mediaURL(game.icon), "", "icon") ?? el("div", { class: "icon", "aria-hidden": "true" }),
         el("h3", { text: game.title }),
-        el("div", { class: "meta" }, tierBadge(game.summary?.tier), (game.graphics ?? []).map((layer) => el("span", { class: "chip", text: graphicsName(layer) })))))));
+        el("div", { class: "meta" }, scoreBadge(game.summary), (game.graphics ?? []).map((layer) => el("span", { class: "chip", text: graphicsName(layer) })))))));
 }).catch(() => {
   featured.replaceChildren(el("div", { class: "empty" }, "The catalogue couldn't be loaded right now. ", el("a", { href: "games/", text: "Try the games page" })));
 });

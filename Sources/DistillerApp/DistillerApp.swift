@@ -63,6 +63,12 @@ struct DistillerApp: App {
                 .environment(model)
         }
 
+        Window("Review Pull Requests", id: ReviewView.windowID) {
+            ReviewView()
+                .environment(model)
+        }
+        .defaultSize(width: 980, height: 680)
+
         Window("Connect an AI Assistant", id: AssistantConnectView.windowID) {
             AssistantConnectView()
                 .environment(model)

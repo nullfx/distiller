@@ -75,6 +75,18 @@ extension AppModel {
                     if let backend = item.graphicsBackend { try await setup.installGraphicsLayer(backend) }
                 }
             }
+            // Then what the library's games need (a Wine family they were made with, say).
+            // Sources labelled as including D3DMetal wait for the player's go-ahead (Get What
+            // Your Games Need asks).
+            let needs = (self.engine?.libraryNeeds() ?? []).filter {
+                $0.need.download != nil && $0.need.download?.source.containsD3DMetal != true
+            }
+            if !needs.isEmpty {
+                self.busyMessage = "Getting what your games need…"
+                try await setup.installLibraryNeeds(needs) { message in
+                    Task { @MainActor in self.busyMessage = message }
+                }
+            }
         }
     }
 
@@ -269,6 +281,8 @@ extension AppModel {
         } else {
             UserDefaults.standard.removeObject(forKey: Self.githubUserKey)
         }
+        if user == nil { reviewSession = nil }
+        refreshReviewAccess()
     }
 
     /// The account's picture at a given size in points (GitHub serves it at twice that, for Retina).

@@ -200,6 +200,9 @@ private struct AppSheets: ViewModifier {
             .sheet(item: $model.gameToReport) { game in
                 ReportSheet(game: game)
             }
+            .sheet(item: $model.shareQuestion) { game in
+                ShareQuestionSheet(game: game)
+            }
             .sheet(isPresented: $model.isShowingSetup) {
                 SetupAssistantView()
             }
