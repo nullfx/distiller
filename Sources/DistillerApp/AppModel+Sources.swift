@@ -216,4 +216,34 @@ extension AppModel {
         reload()
         return true
     }
+
+    /// The download that would put `game` back in order, if one would.
+    func downloadNeed(for game: Game) -> LibraryNeed? {
+        let owner = game.launchedBy.flatMap { link in games.first { $0.id == link.launcherID } } ?? game
+        return libraryNeeds.first { need in need.need.download != nil && need.games.contains { $0.id == owner.id } }
+    }
+
+    /// Downloads and installs what the library's games need (all of it, or `only`), asking
+    /// first for sources labelled as including D3DMetal.
+    func getLibraryNeeds(_ only: [LibraryNeed]? = nil) {
+        guard let engine else { return }
+        let needs = (only ?? libraryNeeds).filter { $0.need.download != nil }
+        guard !needs.isEmpty else { return }
+        let labelled = needs.compactMap { $0.need.download?.source }.filter { $0.containsD3DMetal == true }
+        if !labelled.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "\(labelled.map(\.name).joined(separator: " and ")) includes Apple's D3DMetal"
+            alert.informativeText = "Its publisher answers for distributing D3DMetal under Apple's terms; Distiller doesn't host or provide it. Download it from the publisher?"
+            alert.addButton(withTitle: "Download")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        let names = needs.compactMap { $0.need.download.map { "\($0.source.name) \($0.version.version)" } }
+        perform("Getting \(names.joined(separator: ", "))…") {
+            defer { self.checkEnvironment() }
+            try await EnvironmentSetup(engine: engine).installLibraryNeeds(needs) { message in
+                Task { @MainActor in self.busyMessage = message }
+            }
+        }
+    }
 }

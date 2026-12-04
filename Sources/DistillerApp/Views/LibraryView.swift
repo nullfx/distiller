@@ -179,6 +179,11 @@ private struct GamePrimaryButton: View {
         } else if state.needsSetup {
             Button("Finish Setup…") { model.gameInWorkshop = game }
                 .help("Choose the program to launch")
+        } else if state.unavailable != nil, let need = model.downloadNeed(for: game), let (source, version) = need.need.download {
+            Button("Get \(source.name) \(version.version)") { model.getLibraryNeeds([need]) }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.busyMessage != nil)
+                .help("\(need.gameNames) \(need.games.count == 1 ? "needs" : "need") \(source.name), whose version \(version.version) Distiller can download and check")
         } else {
             Button(model.isLauncher(game) ? "Open" : "Play") { model.launch(game) }
                 .buttonStyle(.borderedProminent)
