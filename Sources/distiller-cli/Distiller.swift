@@ -441,7 +441,7 @@ struct GamesCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "games",
         abstract: "List the games in your library.",
-        subcommands: [List.self, GameLinkFolder.self, GameIconCommand.self, GameVersionsCommand.self, GameRestoreCommand.self, GameRebuildCommand.self, SteamOptionsCommand.self, ShortcutCommand.self],
+        subcommands: [List.self, GameLinkFolder.self, GameIconCommand.self, GameVersionsCommand.self, GameRestoreCommand.self, GameRebuildCommand.self, SteamOptionsCommand.self, ShortcutCommand.self, GameRepairCommand.self],
         defaultSubcommand: List.self
     )
 
@@ -784,5 +784,53 @@ struct ShortcutCommand: AsyncParsableCommand {
         let made = try await engine.createShortcut(for: entry, program: program, at: destination,
                                                    distillerApp: app.pathExtension == "app" ? app : nil)
         print("Made \(made.path). Open it to start \(entry.title).")
+    }
+}
+
+/// Gets what games in the library need that isn't installed, such as the Wine family a game's
+/// bottle was made with after it was removed.
+struct GameRepairCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "repair",
+        abstract: "Download what your games need that isn't installed (such as the Wine their bottles were made with)."
+    )
+
+    @Argument(help: "A game ID (default: every game).")
+    var game: String?
+
+    @Flag(help: "Don't ask before downloading a source labelled as including Apple's D3DMetal.")
+    var yes = false
+
+    func run() async throws {
+        let engine = try makeEngine()
+        var needs = engine.libraryNeeds()
+        if let game {
+            guard let found = engine.library.load().first(where: { $0.id == game }) else {
+                throw ValidationError("No game \(game). See: distiller games")
+            }
+            let owner = found.launchedBy?.launcherID ?? found.id
+            needs = needs.filter { $0.games.contains { $0.id == owner } }
+        }
+        if needs.isEmpty {
+            print(game == nil ? "Your games have everything they need." : "\(game!) has everything it needs.")
+            return
+        }
+        for need in needs {
+            switch need.need.state {
+            case .download(let source, let version): print("\(need.gameNames): \(source.name) \(version.version), to download")
+            case .unavailable(let reason): print("\(need.gameNames): \(reason)")
+            case .describe(let missing): print("\(need.gameNames): no source provides the \(missing.tag) family")
+            case .installed: break
+            }
+        }
+        let downloads = needs.filter { $0.need.download != nil }
+        guard !downloads.isEmpty else { throw ExitCode.failure }
+        let labelled = downloads.compactMap { $0.need.download?.source }.filter { $0.containsD3DMetal == true }
+        if !labelled.isEmpty, !yes {
+            print("\(labelled.map(\.name).joined(separator: ", ")) includes Apple's D3DMetal. Its publisher answers for distributing it under Apple's terms; Distiller doesn't host or provide it. Download it? [y/N] ", terminator: "")
+            guard let answer = readLine()?.lowercased(), answer == "y" || answer == "yes" else { throw ValidationError("Cancelled. Nothing was downloaded.") }
+        }
+        try await EnvironmentSetup(engine: engine).installLibraryNeeds(downloads) { print("  \($0)") }
+        print("Done.")
     }
 }

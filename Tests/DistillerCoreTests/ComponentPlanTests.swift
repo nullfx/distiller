@@ -117,6 +117,50 @@ final class ComponentPlanTests: XCTestCase {
         XCTAssertEqual(engine.componentPlan(for: recipe(RunnerRequirement(family: "sikarugir"))).includesD3DMetal.map(\.tag), ["sikarugir"])
     }
 
+    // MARK: Games already in the library
+
+    /// A game in the library whose bottle was made with `wine` (id@version).
+    @discardableResult
+    func addGame(_ title: String, runner: RunnerRequirement, bottleWine: String, stayOn: String? = nil) throws -> Game {
+        var bottle = Bottle(id: title.lowercased().replacingOccurrences(of: " ", with: "-"), name: title, wine: bottleWine, createdAt: Date())
+        if let stayOn { bottle.stayOn = Bottle.StayOn(wine: stayOn) }
+        try FileManager.default.createDirectory(at: engine.bottles.prefix(of: bottle), withIntermediateDirectories: true)
+        try engine.bottles.save(bottle)
+        let game = Game(id: bottle.id, title: title, bottleID: bottle.id, recipe: recipe(runner))
+        try engine.library.upsert(game)
+        return game
+    }
+
+    func testAGameWhoseWineWasRemovedGetsItBack() throws {
+        // Guild Wars' bottle was made with Wine Staging; it was removed, and only Sikarugir is left.
+        try addWine("sikarugir", "10.0_8", family: "sikarugir")
+        let game = try addGame("Guild Wars", runner: RunnerRequirement(family: "winehq", minVersion: "11.0"), bottleWine: "wine-staging@11.20")
+        try addGame("Guild Wars 2", runner: RunnerRequirement(family: "winehq", minVersion: "11.0"), bottleWine: "wine-staging@11.21")
+        guard case .download(let source, let version)? = state(engine.componentPlan(for: game), .wine) else {
+            return XCTFail("The game's Wine family is downloaded, though another Wine is installed")
+        }
+        XCTAssertEqual("\(source.tag)@\(version.version)", "wine-staging@11.21", "The build the bottle was made with, at its version or newer")
+
+        let needs = engine.libraryNeeds()
+        XCTAssertEqual(needs.map(\.id), ["wine-staging@11.21"], "One download for both games")
+        XCTAssertEqual(needs.first?.gameNames, "Guild Wars and Guild Wars 2")
+
+        // Once it's installed, nothing is needed.
+        try addWine("wine-staging", "11.21", family: "winehq")
+        XCTAssertEqual(state(engine.componentPlan(for: game), .wine), .installed("wine-staging 11.21"))
+        XCTAssertTrue(engine.libraryNeeds().isEmpty)
+    }
+
+    func testAGameThatStaysOnABuildGetsThatBuild() throws {
+        let game = try addGame("Steam", runner: RunnerRequirement(family: "sikarugir"), bottleWine: "sikarugir@10.0_8", stayOn: "sikarugir@10.0_8")
+        guard case .download(_, let version)? = state(engine.componentPlan(for: game), .wine) else { return XCTFail() }
+        XCTAssertEqual(version.version, "10.0_8")
+        // A bottle made with a newer version than any listed can't be put back by download.
+        let newer = try addGame("Newer", runner: RunnerRequirement(family: "winehq"), bottleWine: "wine-staging@12.5")
+        XCTAssertEqual(engine.componentPlan(for: newer).problems.count, 1)
+        XCTAssertEqual(engine.libraryNeeds().filter { $0.need.download == nil }.first?.games.map(\.title), ["Newer"], "Listed after the downloads, with its reason")
+    }
+
     // MARK: Installing listed versions
 
     /// A .tar.gz of `files` (path → contents), its SHA-256.

@@ -45,6 +45,10 @@ struct SetupAssistantView: View {
                 }
                 .disabled(!model.storageConfirmed)
 
+                if !model.libraryNeeds.isEmpty {
+                    LibraryNeedsSection().disabled(!model.storageConfirmed)
+                }
+
                 if report?.status(.d3dmetal)?.isInstalled == false {
                     Section("D3DMetal") {
                         Text("Apple doesn't allow D3DMetal to be shared, so you download the Game Porting Toolkit yourself with a free Apple developer account, then import its disk image here.")
@@ -70,7 +74,9 @@ struct SetupAssistantView: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Install Everything Missing") { model.installAllMissing(wineSource: wineSource) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!model.storageConfirmed || model.busyMessage != nil || report.map { $0.missing.allSatisfy { !$0.canInstallAutomatically } } ?? true)
+                    .disabled(!model.storageConfirmed || model.busyMessage != nil
+                              || ((report.map { $0.missing.allSatisfy { !$0.canInstallAutomatically } } ?? true)
+                                  && !model.libraryNeeds.contains { $0.need.download != nil }))
             }
             .padding(16)
         }

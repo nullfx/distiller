@@ -118,6 +118,8 @@ final class AppModel {
     /// The account's picture, downloaded once per sign-in. See AppModel+Authoring.swift.
     var githubAvatar: NSImage?
     var signInCode: DeviceCode?
+    /// What the library's games need that isn't installed. See AppModel+Sources.swift.
+    var libraryNeeds: [LibraryNeed] = []
     /// The signed-in account collaborates on the community repository. See AppModel+Review.swift.
     var canReviewPullRequests = false
     var reviewSession: ReviewSession?
@@ -172,6 +174,8 @@ final class AppModel {
         loadMissingPublishedRecipes()
         bottles = engine.bottles.list()
         components = engine.components.installed()
+        let needs = engine.libraryNeeds()
+        if needs != libraryNeeds { libraryNeeds = needs }
         activeComponentIDs = Set(engine.components.activeComponents().map(\.id))
         unusedComponents = engine.unusedComponents()
         var kept: [String: [String]] = [:]
