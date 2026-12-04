@@ -93,6 +93,63 @@ final class SteamLibraryTests: XCTestCase {
 
     // MARK: Library sync
 
+    /// Distiller 1.1 doesn't know `launched_by`, so a library it saved has Steam's games without
+    /// their link. They start through steam.exe, and 1.2.0 took them for launchers, listing a
+    /// copy of every Steam game under each one. Those copies go; the games are linked again,
+    /// keeping their own settings.
+    func testGamesThatLostTheirLinkAreNotLaunchers() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("distiller-steam-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let engine = try DistillerEngine(paths: DistillerPaths(root: root, storage: StorageSettings()), hardware: Macs.m3Pro)
+        let bottle = Bottle(id: "steam", name: "Steam", wine: "wine-staging@11.21", createdAt: Date())
+        let steam = engine.bottles.prefix(of: bottle).appendingPathComponent("drive_c/Program Files (x86)/Steam", isDirectory: true)
+        try FileManager.default.createDirectory(at: steam.appendingPathComponent("steamapps/common/Team Fortress 2"), withIntermediateDirectories: true)
+        try engine.bottles.save(bottle)
+        try Data("MZ".utf8).write(to: steam.appendingPathComponent("steam.exe"))
+        try Data(count: 4096).write(to: steam.appendingPathComponent("steamapps/common/Team Fortress 2/tf_win64.exe"))
+        try manifest.write(to: steam.appendingPathComponent("steamapps/appmanifest_440.acf"), atomically: true, encoding: .utf8)
+
+        let stack = StackSpec(runner: RunnerRequirement(family: "winehq"), graphics: .wined3d)
+        let launcher = Game(id: "steam", title: "Steam", bottleID: bottle.id,
+                            recipe: Recipe(id: "steam", game: GameInfo(title: "Steam", slug: "steam"), stack: stack,
+                                           launch: LaunchSpec(exe: SteamLibrary.clientPath)))
+        try engine.library.upsert(launcher)
+        // Team Fortress 2's entry without its link, with the player's play time.
+        var lost = Game(id: "steam-steam-440", title: "Team Fortress 2", bottleID: bottle.id,
+                        recipe: Recipe(id: "team-fortress-2", game: GameInfo(title: "Team Fortress 2", slug: "team-fortress-2"), stack: stack,
+                                       launch: LaunchSpec(exe: SteamLibrary.clientPath, args: ["-applaunch", "440"])))
+        lost.secondsPlayed = 3600
+        try engine.library.upsert(lost)
+        XCTAssertFalse(engine.isLauncher(lost), "A Steam game's launch isn't Steam itself")
+        // What 1.2.0 made of it: a copy listed under it, and one under that.
+        let copy = Game(id: "steam-steam-440-steam-440", title: "Team Fortress 2", bottleID: bottle.id, recipe: lost.recipe,
+                        launchedBy: LauncherLink(kind: .steam, gameID: "440", launcherID: lost.id, program: nil))
+        let copyOfCopy = Game(id: "steam-steam-440-steam-440-steam-440", title: "Team Fortress 2", bottleID: bottle.id, recipe: lost.recipe,
+                              launchedBy: LauncherLink(kind: .steam, gameID: "440", launcherID: copy.id, program: nil))
+        try engine.library.upsert(copy)
+        try engine.library.upsert(copyOfCopy)
+
+        let sync = engine.syncLauncherGames()
+        XCTAssertEqual(Set(sync.duplicates.map(\.id)), [copy.id, copyOfCopy.id])
+        XCTAssertEqual(sync.relinked.map(\.id), [lost.id])
+        XCTAssertTrue(sync.added.isEmpty && sync.removed.isEmpty, "Nothing was installed or uninstalled")
+        let games = engine.library.load()
+        XCTAssertEqual(games.map(\.id).sorted(), ["steam", "steam-steam-440"])
+        let relinked = try engine.library.game(id: lost.id)
+        XCTAssertEqual(relinked.launchedBy?.launcherID, "steam")
+        XCTAssertEqual(relinked.secondsPlayed, 3600, "Its own entry is kept")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: engine.bottles.prefix(of: bottle).path), "The shared bottle stays")
+        engine.syncLauncherGames()
+        XCTAssertTrue(engine.syncLauncherGames().isEmpty, "Settled")
+    }
+
+    func testRecognizesLaunchersGameArguments() {
+        XCTAssertTrue(LauncherKind.launchesGame(["-applaunch", "440", "-novid"]))
+        XCTAssertTrue(LauncherKind.launchesGame(["--exec=launch WoW"]))
+        XCTAssertFalse(LauncherKind.launchesGame(["-nobigpicture"]))
+        XCTAssertFalse(LauncherKind.launchesGame(nil))
+    }
+
     func testGamesSteamInstallsComeAndGo() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("distiller-steam-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
