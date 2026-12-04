@@ -114,19 +114,49 @@ final class TrialTests: XCTestCase {
         XCTAssertNil(left.trials)
     }
 
-    func testLaunchersDontHaveTrialsYet() async throws {
-        let wine = try add("sikarugir", "10.0_8", kind: .wine, family: "sikarugir")
-        let bottle = try bottle("steam", wine: wine.id)
-        let steam = Game(id: "steam", title: "Steam", bottleID: bottle.id,
-                         recipe: Recipe(id: "steam", game: GameInfo(title: "Steam", slug: "steam"),
-                                        stack: StackSpec(runner: RunnerRequirement(family: "sikarugir"), graphics: .wined3d),
-                                        launch: LaunchSpec(exe: SteamLibrary.clientPath)))
-        let choice = try XCTUnwrap(engine.trialWines().first { $0.id == wine.id })
-        do {
-            try await engine.createTrial(for: steam, wine: choice, graphics: .wined3d)
-            XCTFail("Made a trial of a launcher")
-        } catch {
-            XCTAssertTrue(error.localizedDescription.contains("launchers"), error.localizedDescription)
+    func testALaunchersGamesShareItsSetups() async throws {
+        try add("sikarugir", "10.0_8", kind: .wine, family: "sikarugir")
+        try add("dxvk-macos", "1.10.3", kind: .graphics, provides: .dxvk)
+        let bottle = try bottle("battle-net", wine: "sikarugir@10.0_8")
+        let launcherRecipe = Recipe(id: "battle-net", game: GameInfo(title: "Battle.net", slug: "battle-net"),
+                                    stack: StackSpec(runner: RunnerRequirement(family: "sikarugir"), graphics: .wined3d),
+                                    launch: LaunchSpec(exe: BattleNetLibrary.clientPath))
+        let launcher = Game(id: "battle-net", title: "Battle.net", bottleID: bottle.id, recipe: launcherRecipe)
+        var gameRecipe = launcherRecipe
+        gameRecipe.id = "d3"
+        gameRecipe.game = GameInfo(title: "Diablo III", slug: "diablo-iii")
+        let diablo = Game(id: "battle-net-battlenet-d3", title: "Diablo III", bottleID: bottle.id, recipe: gameRecipe,
+                          launchedBy: LauncherLink(kind: .battlenet, gameID: "d3", launcherID: launcher.id, program: nil))
+        let immortal = Game(id: "battle-net-battlenet-anbs", title: "Diablo Immortal", bottleID: bottle.id, recipe: gameRecipe,
+                            launchedBy: LauncherLink(kind: .battlenet, gameID: "anbs", launcherID: launcher.id, program: nil))
+        for entry in [launcher, diablo, immortal] { try engine.library.upsert(entry) }
+
+        XCTAssertEqual(engine.trialOwner(for: immortal).id, "battle-net", "A launcher's game: its setups are the launcher's")
+        XCTAssertEqual(engine.gamesSharingSetup(with: immortal).map(\.title).sorted(), ["Battle.net", "Diablo III"], "Who else it changes")
+        XCTAssertEqual(engine.gamesSharingSetup(with: launcher).count, 2)
+
+        // Tried from Diablo Immortal, the setup is Battle.net's.
+        let wine = try XCTUnwrap(engine.trialWines().first { $0.id == "sikarugir@10.0_8" })
+        let trial = try await engine.createTrial(for: immortal, wine: wine, graphics: .dxvk)
+        XCTAssertEqual(try engine.library.game(id: "battle-net").trials?.map(\.id), [trial.id])
+        XCTAssertNil(try engine.library.game(id: immortal.id).trials)
+        XCTAssertEqual(engine.trialGame(immortal, trial).recipe.launch?.exe, gameRecipe.launch?.exe, "Played as the game, through its launcher")
+
+        // A setup in a bottle of its own: Battle.net and every game move to it, and back.
+        let copy = try self.bottle("battle-net-trial", wine: "sikarugir@10.0_8")
+        var withCopy = try engine.library.game(id: "battle-net")
+        withCopy.trials = [GameTrial(id: "t2", bottleID: copy.id, wine: "sikarugir@10.0_8", family: "sikarugir", graphics: GraphicsBackend.dxvk, method: .clone)]
+        try engine.library.upsert(withCopy)
+        let used = try engine.useTrial(immortal, try XCTUnwrap(withCopy.trials?.first))
+        XCTAssertEqual(used.id, "battle-net")
+        XCTAssertEqual(used.bottleID, copy.id)
+        for id in [diablo.id, immortal.id] {
+            let moved = try engine.library.game(id: id)
+            XCTAssertEqual(moved.bottleID, copy.id, "\(id) follows its launcher")
+            XCTAssertEqual(moved.recipe.stack.graphics, .dxvk)
         }
+        _ = try engine.switchBack(used)
+        XCTAssertEqual(try engine.library.game(id: diablo.id).bottleID, bottle.id, "And back")
+        XCTAssertEqual(try engine.library.game(id: diablo.id).recipe.stack.graphics, .wined3d)
     }
 }
