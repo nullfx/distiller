@@ -111,43 +111,114 @@ private struct LibraryList: View {
     }
 }
 
-/// The icon grid: games and launchers, then each launcher's games in a section of their own,
-/// which opens and closes.
+/// The icon grid in sections: games that don't use a launcher, then one section per launcher,
+/// headed by the launcher itself (its icon, name, Open and right-click menu) with its games
+/// beneath, which opens and closes.
 private struct LibraryGrid: View {
     @Environment(AppModel.self) private var model
-    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 18)]
+    static let columns = [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 18)]
 
     var body: some View {
         let _ = model.launcherExpansionChanged
+        let launchers = model.topLevelGames.filter { model.isLauncher($0) }
+        let standalone = model.topLevelGames.filter { !model.isLauncher($0) }
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 22) {
-                ForEach(model.topLevelGames) { game in
-                    GameTile(game: game)
+            VStack(alignment: .leading, spacing: 28) {
+                if !standalone.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !launchers.isEmpty {
+                            Text("Games").font(.headline)
+                        }
+                        TileGrid(games: standalone)
+                    }
+                }
+                ForEach(launchers) { launcher in
+                    LauncherSection(launcher: launcher)
                 }
             }
             .padding(20)
-            ForEach(model.topLevelGames.filter { !model.launcherGames($0).isEmpty }) { launcher in
-                let expanded = model.isExpanded(launcher)
-                VStack(alignment: .leading, spacing: 12) {
-                    Button {
-                        model.setExpanded(launcher, !expanded)
-                    } label: {
-                        Label("\(launcher.title) games", systemImage: expanded ? "chevron.down" : "chevron.right")
-                            .font(.headline)
-                    }
-                    .buttonStyle(.plain)
-                    if expanded {
-                        LazyVGrid(columns: columns, spacing: 22) {
-                            ForEach(model.launcherGames(launcher)) { game in
-                                GameTile(game: game)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 20)
+        }
+    }
+}
+
+private struct TileGrid: View {
+    let games: [Game]
+
+    var body: some View {
+        LazyVGrid(columns: LibraryGrid.columns, spacing: 22) {
+            ForEach(games) { game in
+                GameTile(game: game)
             }
         }
+    }
+}
+
+/// A launcher's section: the launcher as its heading row, then its games' tiles.
+private struct LauncherSection: View {
+    @Environment(AppModel.self) private var model
+    let launcher: Game
+
+    var body: some View {
+        let expanded = model.isExpanded(launcher)
+        let games = model.launcherGames(launcher)
+        VStack(alignment: .leading, spacing: 12) {
+            LauncherHeading(launcher: launcher, count: games.count, expanded: expanded)
+            if expanded {
+                if games.isEmpty {
+                    Text("Games you install in \(launcher.title) appear here.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .padding(.leading, 4)
+                } else {
+                    TileGrid(games: games)
+                }
+            }
+        }
+    }
+}
+
+private struct LauncherHeading: View {
+    @Environment(AppModel.self) private var model
+    let launcher: Game
+    let count: Int
+    let expanded: Bool
+
+    var body: some View {
+        let state = GameState(launcher, model: model)
+        HStack(spacing: 10) {
+            Button {
+                withAnimation(.snappy) { model.setExpanded(launcher, !expanded) }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 14)
+                    GameIcon(image: model.icons[launcher.id], size: 32)
+                        .opacity(state.unavailable == nil ? 1 : 0.45)
+                        .saturation(state.unavailable == nil ? 1 : 0)
+                    Text(launcher.title).font(.headline)
+                    Text(count == 1 ? "1 game" : "\(count) games")
+                        .font(.callout).foregroundStyle(.secondary)
+                    if state.isRunning {
+                        Image(systemName: "play.circle.fill")
+                            .foregroundStyle(.white, .green)
+                            .help("\(launcher.title) is running")
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? "Hide \(launcher.title)'s games" : "Show \(launcher.title)'s games")
+            Spacer()
+            GamePrimaryButton(game: launcher, state: state)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.4)))
+        .modifier(GameInteractions(game: launcher, state: state))
+        .help(state.unavailable ?? launcher.title)
     }
 }
 
