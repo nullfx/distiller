@@ -11,6 +11,14 @@ extension AppModel {
         return CommunityMatch.status(of: game, in: index, published: published)
     }
 
+    /// Which published recipe a report on the game would be about (`CommunityMatch.reportTarget`).
+    func reportTarget(for game: Game) -> ReportTarget {
+        let published = index
+            .flatMap { CommunityMatch.indexRecipe(for: game, in: $0) }
+            .flatMap { publishedRecipes[$0.path] }
+        return CommunityMatch.reportTarget(for: game, in: index, published: published)
+    }
+
     /// Whether the library should show the "share with the community" badge for a game.
     func suggestsSharing(_ game: Game) -> Bool {
         !game.isJustForMe && communityStatus(for: game).canShare
@@ -38,7 +46,9 @@ extension AppModel {
     func loadMissingPublishedRecipes() {
         guard let community, let index else { return }
         var wanted: [String: IndexRecipe] = [:]
-        for game in games where game.isAuthored {
+        // Every game: built ones for their status, installed ones to tell whether a report on
+        // them is about the published recipe.
+        for game in games {
             if let entry = CommunityMatch.indexRecipe(for: game, in: index), !publishedRecipeFetches.contains(entry.path) {
                 wanted[entry.path] = entry
             }

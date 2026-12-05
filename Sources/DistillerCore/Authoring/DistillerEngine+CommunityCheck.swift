@@ -3,8 +3,9 @@ import Foundation
 /// How a community check session ended.
 public enum CommunityCheckOutcome: Sendable {
     /// The game reached its login screen or menu. `program` starts the game (it becomes the
-    /// recipe's launch program); `screenshots` are the player's captures, in order.
-    case works(program: ProgramInBottle, screenshots: [Data])
+    /// recipe's launch program); `screenshots` are the player's captures, in order, and
+    /// `automatic` the ones taken automatically while the game ran.
+    case works(program: ProgramInBottle, screenshots: [Data], automatic: [Data] = [])
     /// It didn't get that far.
     case doesNotWork
     /// The player stopped the check.
@@ -284,10 +285,12 @@ extension DistillerEngine {
 
         let chosen: ProgramInBottle
         let screenshots: [Data]
+        let automatic: [Data]
         switch outcome {
-        case .works(let program, let captures):
+        case .works(let program, let captures, let automaticCaptures):
             chosen = program
             screenshots = captures
+            automatic = automaticCaptures
         case .doesNotWork:
             throw DistillerError.setupFailed("The community check didn't pass: \(game.title) didn't reach its login or menu. The recipe can't be submitted until it does.")
         case .cancelled:
@@ -304,16 +307,20 @@ extension DistillerEngine {
         try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
         let icon = PEIcon.ico(fromExecutable: chosen.program.url).flatMap(CommunityMedia.icon(from:))
         if let icon { try icon.write(to: media.appendingPathComponent(CommunityMedia.iconFile), options: .atomic) }
-        // Distiller's captures first, then any the game saved itself during the run.
+        // The player's captures first, then any the game saved itself during the run, then
+        // the automatic ones: offered by default only when there are too few of the others.
         let saved = InGameScreenshots.find(
             inPrefix: bottles.prefix(of: bottle), programFolder: chosen.program.url.deletingLastPathComponent(), since: launchedAt
         )
         var captures: [String] = []
-        for data in (screenshots + saved.compactMap { try? Data(contentsOf: $0) }).prefix(CommunityMedia.maxCaptures) {
+        var automaticCaptures: [String] = []
+        let chosenByPlayer = (screenshots + saved.compactMap { try? Data(contentsOf: $0) }).map { ($0, false) }
+        for (data, isAutomatic) in (chosenByPlayer + automatic.map { ($0, true) }).prefix(CommunityMedia.maxCaptures) {
             guard let jpeg = CommunityMedia.screenshot(from: data) else { continue }
             let name = CommunityMedia.captureFile(captures.count + 1)
             try jpeg.write(to: media.appendingPathComponent(name), options: .atomic)
             captures.append(name)
+            if isAutomatic { automaticCaptures.append(name) }
         }
 
         let check = CommunityCheckResult(
@@ -326,8 +333,10 @@ extension DistillerEngine {
             graphics: stack.graphics?.id,
             hasIcon: icon != nil ? true : nil,
             captures: captures.isEmpty ? nil : captures,
-            sharedCaptures: captures.isEmpty ? nil : Array(captures.prefix(CommunityMedia.maxSharedScreenshots)),
-            installerSigner: signer
+            sharedCaptures: CommunityCheck.defaultSharedCaptures(captures, automatic: automaticCaptures),
+            automaticCaptures: automaticCaptures.isEmpty ? nil : automaticCaptures,
+            installerSigner: signer,
+            sourceRecipe: game.recipe
         )
         var updated = (try? library.game(id: game.id)) ?? game
         updated.communityCheck = check

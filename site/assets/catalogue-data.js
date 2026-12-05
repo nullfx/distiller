@@ -9,8 +9,17 @@ export const CATALOGUE_BASE = "https://nullfx.github.io/distiller-recipes/";
 /** The recipes repository, for "view the recipe file" links. */
 export const RECIPES_REPOSITORY = "https://github.com/nullfx/distiller-recipes";
 
-/** Catalogue slugs and recipe ids, as the recipes repository's schemas define them. */
+/** Catalogue slugs, as the recipes repository's schemas define them. */
 export const SLUG = /^[a-z0-9][a-z0-9-]{1,63}$/;
+/** A recipe's configuration ID: <game slug>-<8 or 12 hex>[-<variant>] (configuration_id.py). */
+export const CONFIGURATION_ID = /^[a-z0-9][a-z0-9-]{1,63}-[0-9a-f]{8}(?:[0-9a-f]{4})?(?:-[1-9][0-9]*)?$/;
+
+/** Whether `recipe` is one of `game`'s configuration IDs. */
+export function isConfigurationOf(game, recipe) {
+  const id = String(recipe ?? "");
+  if (!SLUG.test(game ?? "") || !CONFIGURATION_ID.test(id) || id.length > 82 || !id.startsWith(`${game}-`)) return false;
+  return /^(?:[0-9a-f]{8}|[0-9a-f]{12})(?:-(?:[2-9]|[1-9][0-9]+))?$/.test(id.slice(game.length + 1));
+}
 
 /** Minimum scores the games list can filter by. */
 export const SCORE_STEPS = [90, 75, 50];
@@ -216,7 +225,7 @@ export function officialInstaller(game) {
 }
 
 export function installLink(game, recipe) {
-  if (!SLUG.test(game ?? "") || !SLUG.test(recipe ?? "")) return null;
+  if (!isConfigurationOf(game, recipe)) return null;
   return `distiller://install?game=${game}&recipe=${recipe}`;
 }
 
@@ -225,13 +234,67 @@ export function openLink(game) {
   return SLUG.test(game ?? "") ? `distiller://game/${game}` : null;
 }
 
-/** The best-scoring recipe first; unrated recipes last. */
+/** The ranking number (the score pulled toward 50 until there are enough reports; see
+ *  scoring.py), else the score; -1 when unrated. */
+export function orderScore(summary) {
+  if (!(summary?.reports > 0)) return -1;
+  return typeof summary.ranked === "number" ? summary.ranked : typeof summary.rating === "number" ? summary.rating : -1;
+}
+
+/** The best-ranked recipe first (many good reports beat one perfect one); unrated recipes last. */
 export function rankRecipes(recipes) {
   return [...(recipes ?? [])].sort((a, b) => {
-    const score = scoreInfo(b.summary).score - scoreInfo(a.summary).score;
-    if (score !== 0) return score;
+    const order = orderScore(b.summary) - orderScore(a.summary);
+    if (order !== 0) return order;
     return (b.summary?.reports ?? 0) - (a.summary?.reports ?? 0);
   });
+}
+
+/** "wine-staging 11.21 + DXVK 1.10.3": the stack a recipe names. */
+export function stackLabel(recipe) {
+  const wine = [recipe?.runner_source ?? recipe?.runner_family, recipe?.runner_version].filter(Boolean).join(" ");
+  const layer = [graphicsName(recipe?.graphics), recipe?.graphics_version].filter(Boolean).join(" ");
+  return `${wine} + ${layer}`;
+}
+
+/** A recipe's heading: its stack, its variant number after the first, and its name when it
+ *  says more than the game's title. */
+export function recipeHeading(recipe, gameTitle) {
+  const parts = [stackLabel(recipe)];
+  if (recipe?.variant > 1) parts.push(`variant ${recipe.variant}`);
+  if (recipe?.name && recipe.name !== gameTitle) parts.push(recipe.name);
+  return parts.join(" · ");
+}
+
+/** "Macs with 8 GB of memory or less", or null for any Mac. */
+export function targetSummary(target) {
+  if (!target || typeof target !== "object") return null;
+  const parts = [];
+  const { min_memory_gb: min, max_memory_gb: max } = target;
+  if (min && max) parts.push(`${min}–${max} GB of memory`);
+  else if (min) parts.push(`${min} GB of memory or more`);
+  else if (max) parts.push(`${max} GB of memory or less`);
+  const tiers = typeof target.chip_tier === "string" ? [target.chip_tier] : target.chip_tier ?? [];
+  if (tiers.length) parts.push(`${tiers.join(" or ")} chips`);
+  if (target.min_gpu_cores) parts.push(`${target.min_gpu_cores}+ GPU cores`);
+  return parts.length ? `Macs with ${parts.join(", ")}` : null;
+}
+
+/** The most screenshots a game's page shows. */
+export const MAX_GALLERY_PICTURES = 9;
+
+/** A game's screenshots, for its page: every recipe's cover in ranking order, then their
+ *  second and third screenshots, up to MAX_GALLERY_PICTURES. Each comes with the recipe it was
+ *  captured with, so the page can name its setup (the app's GameGallery does the same).
+ *  `recipes` are in ranking order. */
+export function galleryPictures(recipes, limit = MAX_GALLERY_PICTURES) {
+  const shots = (recipes ?? []).map((recipe) => (recipe.screenshots ?? []).map((path) => ({ path, recipe })));
+  const rounds = Math.max(0, ...shots.map((list) => list.length));
+  const pictures = [];
+  for (let round = 0; round < rounds; round++) {
+    for (const list of shots) if (round < list.length) pictures.push(list[round]);
+  }
+  return pictures.slice(0, limit);
 }
 
 /** The cover picture of a game: its best recipe's first screenshot. */
@@ -275,7 +338,7 @@ export function sortGames(games, by = "title") {
   const byTitle = (a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: "base" });
   const copy = [...(games ?? [])];
   if (by === "rating") {
-    return copy.sort((a, b) => scoreInfo(b.summary).score - scoreInfo(a.summary).score || byTitle(a, b));
+    return copy.sort((a, b) => orderScore(b.summary) - orderScore(a.summary) || byTitle(a, b));
   }
   if (by === "updated") {
     return copy.sort((a, b) => String(b.updated ?? "").localeCompare(String(a.updated ?? "")) || byTitle(a, b));
@@ -288,10 +351,13 @@ export function describeRecipe(recipe) {
   const lines = [];
   const stack = recipe?.stack ?? {};
   if (stack.runner) {
-    const version = stack.runner.min_version ? ` ${stack.runner.min_version} or later` : "";
-    lines.push(["Wine", `${wineFamilyName(stack.runner.family)}${version}`]);
+    const pinned = stack.runner.version ? ` ${stack.runner.version}` : stack.runner.min_version ? ` ${stack.runner.min_version} or later` : "";
+    const source = stack.runner.source ? ` (${stack.runner.source})` : "";
+    lines.push(["Wine", `${wineFamilyName(stack.runner.family)}${pinned}${source}`]);
   }
-  if (stack.graphics) lines.push(["Graphics", graphicsName(stack.graphics)]);
+  if (stack.graphics) lines.push(["Graphics", `${graphicsName(stack.graphics)}${stack.graphics_version ? ` ${stack.graphics_version}` : ""}`]);
+  const target = targetSummary(recipe?.target);
+  if (target) lines.push(["Built for", target]);
   if (stack.sync) lines.push(["Sync", String(stack.sync)]);
   const prefix = recipe?.prefix ?? {};
   if (prefix.windows) lines.push(["Windows version", String(prefix.windows).replace(/^win/, "Windows ")]);

@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import Observation
 import SwiftUI
 import DistillerCore
@@ -8,39 +7,35 @@ import DistillerCore
 /// (above full-screen games too, without taking focus from them) follows the test bottle. It
 /// shows whether the installer is still running and which programs are running, so the
 /// player can say which one is the game (many installers start a launcher or the game
-/// themselves) or start an installed one. Screenshots can be captured at any point, with a
-/// button or ⌃⌥⌘S from inside the game. Everything keeps running until the player answers;
-/// they choose which captures to share (up to three) when they submit.
+/// themselves) or start an installed one. Screenshots can be captured at any point
+/// (`ScreenshotCapturer`). Everything keeps running until the player answers; they choose
+/// which captures to share (up to three) when they submit. Automatic ones are shared by
+/// default only when the player captured none.
 @MainActor
 @Observable
 final class CommunityCheckCaptureSession {
-    static let hotKeyDescription = "⌃⌥⌘S"
-
     let check: CommunityCheckSession
-    /// Normalised JPEGs, in the order taken.
-    private(set) var captures: [Data] = []
-    private(set) var thumbnails: [NSImage] = []
-    private(set) var isCapturing = false
-    private(set) var message: String?
-    private(set) var flash = false
     /// What's running in the test bottle (Wine's own programs left out), refreshed every few seconds.
     private(set) var running: [ProgramInBottle] = []
     private(set) var installerIsRunning = true
     private(set) var installed: (programs: [ProgramInBottle], suggested: ProgramInBottle?) = ([], nil)
     /// The game's program, chosen by the player (or suggested when it's running).
     var gameProgram: ProgramInBottle?
-    /// Checked when the panel opens; granting it only applies after Distiller restarts.
-    let hasScreenRecording = ScreenRecordingAccess.isGranted
+    @ObservationIgnored private(set) var capturer: ScreenshotCapturer!
 
     private var panel: NSPanel?
-    private var hotKey: GlobalHotKey?
     private var refresh: Task<Void, Never>?
     private var continuation: CheckedContinuation<CommunityCheckOutcome, Never>?
 
-    var canCapture: Bool { !isCapturing && captures.count < CommunityMedia.maxCaptures }
-
     private init(check: CommunityCheckSession) {
         self.check = check
+        capturer = ScreenshotCapturer(
+            programName: { [weak self] in self?.gameProgram?.program.name },
+            gameIsRunning: { [weak self] in
+                guard let self, let program = self.gameProgram else { return false }
+                return self.running.contains(program)
+            }
+        )
     }
 
     /// Shows the panel and waits for the player's answer.
@@ -52,55 +47,37 @@ final class CommunityCheckCaptureSession {
         }
     }
 
-    func capture() {
-        guard canCapture else { return }
-        isCapturing = true
-        message = nil
-        let name = gameProgram?.program.name
-        Task {
-            let raw = await GameWindowCapture.capture(programName: name)
-            let jpeg = await Task.detached { raw.flatMap(CommunityMedia.screenshot(from:)) }.value
-            isCapturing = false
-            guard let jpeg, let image = NSImage(data: jpeg) else {
-                message = raw == nil
-                    ? "Couldn't capture a window from the test bottle. If macOS asked, allow Distiller in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording, then try again."
-                    : "The window is too small to capture (it needs to be at least \(CommunityMedia.screenshotMinWidth) pixels wide)."
-                NSSound.beep()
-                return
-            }
-            captures.append(jpeg)
-            thumbnails.append(image)
-            NSSound(named: "Pop")?.play()
-            flash = true
-            try? await Task.sleep(for: .milliseconds(180))
-            flash = false
-        }
-    }
-
     /// Starts an installed program and makes it the game's program.
     func start(_ program: ProgramInBottle) {
         do {
             try check.start(program)
             gameProgram = program
-            message = nil
+            startProblem = nil
         } catch {
-            message = error.localizedDescription
+            NSSound.beep()
+            startProblem = error.localizedDescription
         }
     }
+    private(set) var startProblem: String?
 
     func finish(_ outcome: CommunityCheckOutcome) {
         refresh?.cancel()
         refresh = nil
-        hotKey = nil
+        capturer.stop()
         panel?.orderOut(nil)
         panel = nil
         continuation?.resume(returning: outcome)
         continuation = nil
     }
 
+    /// Swaps the panel for the compact overlay.
+    func compact() {
+        capturer.showOverlay(hiding: panel)
+    }
+
     func works() {
         guard let gameProgram else { return }
-        finish(.works(program: gameProgram, screenshots: captures))
+        finish(.works(program: gameProgram, screenshots: capturer.captures, automatic: capturer.automatic))
     }
 
     private func show() {
@@ -116,6 +93,7 @@ final class CommunityCheckCaptureSession {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.standardWindowButton(.closeButton)?.isHidden = true
+        panel.sharingType = .none
         let hosting = FittingHostingView(rootView: CapturePanelView(session: self))
         panel.contentView = hosting
         hosting.fitWindow()
@@ -124,9 +102,7 @@ final class CommunityCheckCaptureSession {
         }
         panel.orderFrontRegardless()
         self.panel = panel
-        hotKey = GlobalHotKey(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey | cmdKey)) { [weak self] in
-            self?.capture()
-        }
+        capturer.start()
         refresh = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -156,55 +132,17 @@ private struct CapturePanelView: View {
                 Text(session.installerIsRunning ? "The installer is running. Follow its steps." : "The installer has finished.")
                     .font(.callout)
             }
-            Text("Some installers start a launcher or the game themselves. Play until \(session.check.title) reaches its login screen or menu, or further, and capture what's worth sharing with \(CommunityCheckCaptureSession.hotKeyDescription) or Capture.")
+            Text("Some installers start a launcher or the game themselves. Play until \(session.check.title) reaches its login screen or menu, or further, and capture what's worth sharing with \(ScreenshotCapturer.hotKeyDescription) or Capture. If the game keeps \(ScreenshotCapturer.hotKeyDescription) for itself, use Capture in \(ScreenshotCapturer.captureDelay) s and switch back to the game, or run `distiller capture` in Terminal.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             gamePicker
-
-            if !session.hasScreenRecording {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Capturing needs Screen Recording permission for this copy of Distiller. Turn it on (remove and re-add Distiller if it's already on); it applies after Distiller restarts. Until then, use the game's own screenshot key.", systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("Open Privacy Settings") { ScreenRecordingAccess.openSettings() }
-                        .controlSize(.small)
-                }
+            if let problem = session.startProblem {
+                Text(problem).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: 6) {
-                if session.thumbnails.isEmpty {
-                    Text("No screenshots yet").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(session.thumbnails.suffix(4).enumerated()), id: \.offset) { _, image in
-                        Image(nsImage: image)
-                            .resizable()
-                            .aspectRatio(16 / 9, contentMode: .fill)
-                            .frame(width: 64, height: 36)
-                            .clipShape(RoundedRectangle(cornerRadius: 3))
-                    }
-                    Text("\(session.captures.count) of \(CommunityMedia.maxCaptures)").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    session.capture()
-                } label: {
-                    if session.isCapturing {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label("Capture", systemImage: "camera")
-                    }
-                }
-                .disabled(!session.canCapture)
-                .help("Capture the game's window (\(CommunityCheckCaptureSession.hotKeyDescription) works from inside the game)")
-            }
-            .frame(minHeight: 36)
-
-            if let message = session.message {
-                Text(message).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            }
+            CaptureControls(capturer: session.capturer) { session.compact() }
 
             Divider()
             Text("Did it reach its login screen or menu? Answering closes everything in the test bottle.")
@@ -224,7 +162,7 @@ private struct CapturePanelView: View {
         .padding(16)
         .frame(width: 380)
         .overlay {
-            if session.flash {
+            if session.capturer.flash {
                 Color.white.opacity(0.25).allowsHitTesting(false)
             }
         }
@@ -273,33 +211,3 @@ private struct CapturePanelView: View {
     }
 }
 
-/// A system-wide keyboard shortcut (Carbon `RegisterEventHotKey`), which works while another
-/// app, such as a full-screen game, is in front, and needs no Accessibility permission.
-/// Unregistered when released.
-final class GlobalHotKey {
-    private var hotKey: EventHotKeyRef?
-    private var handler: EventHandlerRef?
-    private let action: @MainActor () -> Void
-
-    init?(keyCode: UInt32, modifiers: UInt32, action: @escaping @MainActor () -> Void) {
-        self.action = action
-        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let status = InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
-            guard let userData else { return noErr }
-            let hotKey = Unmanaged<GlobalHotKey>.fromOpaque(userData).takeUnretainedValue()
-            MainActor.assumeIsolated { hotKey.action() }
-            return noErr
-        }, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), &handler)
-        guard status == noErr else { return nil }
-        let id = EventHotKeyID(signature: OSType(0x4453_544C), id: 1) // "DSTL"
-        guard RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &hotKey) == noErr else {
-            RemoveEventHandler(handler)
-            return nil
-        }
-    }
-
-    deinit {
-        if let hotKey { UnregisterEventHotKey(hotKey) }
-        if let handler { RemoveEventHandler(handler) }
-    }
-}

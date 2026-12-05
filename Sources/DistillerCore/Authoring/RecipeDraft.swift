@@ -107,7 +107,7 @@ public struct RecipeDraft: Equatable, Sendable {
             winetricks: winetricks.isEmpty ? nil : winetricks,
             dllOverrides: dllOverrides.isEmpty ? nil : dllOverrides
         )
-        return Recipe(
+        return ConfigurationID.assigned(Recipe(
             id: recipeID,
             name: recipeName?.nilIfBlank,
             authors: authors.isEmpty ? nil : authors,
@@ -121,7 +121,7 @@ public struct RecipeDraft: Equatable, Sendable {
             install: install.isEmpty ? nil : install,
             env: env.isEmpty ? nil : env,
             launch: launchWindowsPath.map { LaunchSpec(exe: $0, args: launchArgs.isEmpty ? nil : launchArgs) }
-        )
+        ))
     }
 
     /// Steps that ask for an installer and run it. `.msi` packages go through msiexec,

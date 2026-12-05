@@ -206,15 +206,13 @@ struct RecipeBuilderView: View {
                 }
             TextField("Game ID", text: Binding(get: { slug }, set: { slug = $0; slugEdited = true }))
                 .font(.body.monospaced())
-            TextField("Recipe ID", text: $recipeID)
-                .font(.body.monospaced())
-            TextField("Recipe name", text: $recipeName, prompt: Text("Optional, such as \"D3DMetal, high settings\""))
+            TextField("Recipe name", text: $recipeName, prompt: Text("Optional, such as \"High settings\""))
             TextField("Publisher", text: $publisher, prompt: Text("Optional"))
             TextField("Official installer", text: $publicInstaller, prompt: Text("https://… the publisher's download link (needed to share)"))
         } header: {
             Text("Game")
         } footer: {
-            Text("IDs use lowercase letters, digits and hyphens. In the community repository the recipe lives at recipes/\(slug.isEmpty ? "<game-id>" : slug)/\(recipeID.isEmpty ? "<recipe-id>" : recipeID).yaml.")
+            Text("The game ID uses lowercase letters, digits and hyphens. Distiller names the recipe itself from its setup (Wine build, graphics layer, winetricks): recipes/\(slug.isEmpty ? "<game-id>" : slug)/\(slug.isEmpty ? "<game-id>" : slug)-<configuration>.yaml.")
         }
         Section("Notes for other players") {
             TextEditor(text: $notes)
@@ -282,7 +280,7 @@ struct RecipeBuilderView: View {
             case .manual: return true
             }
         case .details:
-            return !title.trimmingCharacters(in: .whitespaces).isEmpty && RecipePolicy.isValidSlug(slug) && RecipePolicy.isValidSlug(recipeID)
+            return !title.trimmingCharacters(in: .whitespaces).isEmpty && RecipePolicy.isValidSlug(slug)
         case .settings:
             return settings.problems.isEmpty
         case .review:

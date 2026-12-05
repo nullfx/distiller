@@ -240,7 +240,7 @@ struct CommunityGameView: View {
             .task(id: slug) { await loadDetail(game) }
             .sheet(item: $enlarged) { shots in
                 VStack(spacing: 0) {
-                    ScreenshotGallery(urls: shots.urls, selected: shots.index)
+                    ScreenshotGallery(pictures: shots.pictures, selected: shots.index)
                     Divider()
                     HStack {
                         Spacer()
@@ -279,12 +279,15 @@ struct CommunityGameView: View {
         }
     }
 
-    private func screenshots(_ game: IndexGame) -> [URL] {
-        ranked(game).flatMap { ($0.recipe.screenshots ?? []).compactMap(model.repository.mediaURL) }
+    /// The game's screenshots (`GameGallery`), each labelled with the setup it was captured with.
+    private func screenshots(_ game: IndexGame) -> [GalleryPicture] {
+        GameGallery.pictures(ranked(game).map(\.recipe)).compactMap { picture in
+            model.repository.mediaURL(picture.path).map { GalleryPicture(url: $0, label: picture.recipe.heading(gameTitle: game.title)) }
+        }
     }
 
-    private func gallery(_ shots: [URL]) -> some View {
-        InlineGallery(urls: shots) { index in enlarged = EnlargedScreenshots(urls: shots, index: index) }
+    private func gallery(_ shots: [GalleryPicture]) -> some View {
+        InlineGallery(pictures: shots) { index in enlarged = EnlargedScreenshots(pictures: shots, index: index) }
     }
 
     @ViewBuilder private func installPanel(_ game: IndexGame) -> some View {
@@ -293,7 +296,7 @@ struct CommunityGameView: View {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Play it on your Mac").font(.headline)
-                        Text("Best for this Mac: \(best.recipe.name ?? best.recipe.id) (\(CatalogueText.graphics(best.recipe.graphics))).")
+                        Text("Best for this Mac: \(best.recipe.heading(gameTitle: game.title)).")
                             .foregroundStyle(.secondary)
                         if let host = game.officialInstaller?.url.flatMap({ URL(string: $0)?.host }) {
                             Text("Installs from the publisher's official installer (\(host)). Distiller asks before it installs anything.")
@@ -396,9 +399,33 @@ struct RecipeEntry {
 }
 
 private struct EnlargedScreenshots: Identifiable {
-    let urls: [URL]
+    let pictures: [GalleryPicture]
     let index: Int
-    var id: String { "\(index)-\(urls.map(\.absoluteString).joined())" }
+    var id: String { "\(index)-\(pictures.map(\.url.absoluteString).joined())" }
+}
+
+/// A screenshot on a game's page and the setup it was captured with.
+struct GalleryPicture: Equatable {
+    let url: URL
+    let label: String
+}
+
+/// The setup a screenshot was captured with, in its lower corner: pictures come from every
+/// recipe of the game, so one may not show how another recipe looks.
+private struct SetupLabel: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.medium))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 5))
+            .padding(8)
+            .help("Captured with this setup")
+    }
 }
 
 /// One recipe: its rating, settings, recipe file, and how it ran on different Macs.
@@ -417,8 +444,9 @@ private struct CommunityRecipeCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
-                        let name = entry.recipe.name.flatMap { $0 == game.title ? nil : $0 }
-                        Text(name.map { "\($0) (\(entry.recipe.id))" } ?? entry.recipe.id).font(.headline)
+                        Text(entry.recipe.heading(gameTitle: game.title)).font(.headline)
+                        Text([entry.recipe.id, entry.recipe.target.map(\.summary)].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         HStack(spacing: 8) {
                             ScoreBadge(summary: entry.rating.map { ReportSummary(reports: entry.recipe.summary.reports, measuredReports: entry.recipe.summary.measuredReports, rating: $0, stars: entry.recipe.summary.stars) } ?? entry.recipe.summary)
                             Text(CatalogueText.graphics(entry.recipe.graphics))
@@ -532,7 +560,8 @@ private struct CommunityRecipeCard: View {
                             }
                             Text([report.date, report.hardwareKey.map(CatalogueText.hardware),
                                   report.fpsAverage.map { "\(Int($0.rounded())) FPS" } ?? "not measured",
-                                  report.crashed == true ? "crashed" : nil]
+                                  report.crashed == true ? "crashed" : nil,
+                                  report.isCurrent ? nil : "an earlier version of this recipe"]
                                 .compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -592,33 +621,40 @@ struct CommunityPicture<Placeholder: View>: View {
 /// Screenshots on a game's page: a large one that fits the page's width, and thumbnails.
 /// Clicking the large one shows it bigger.
 private struct InlineGallery: View {
-    let urls: [URL]
+    let pictures: [GalleryPicture]
     let enlarge: (Int) -> Void
     @State private var selected = 0
 
     var body: some View {
+        let current = pictures[min(selected, pictures.count - 1)]
         VStack(alignment: .leading, spacing: 8) {
-            CommunityPicture(url: urls[min(selected, urls.count - 1)], cornerRadius: 10) { ProgressView() }
+            CommunityPicture(url: current.url, cornerRadius: 10) { ProgressView() }
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .frame(maxWidth: .infinity)
+                .overlay(alignment: .bottomTrailing) { SetupLabel(text: current.label) }
                 .contentShape(Rectangle())
                 .onTapGesture { enlarge(selected) }
+                .pagingArrows(index: $selected, count: pictures.count)
                 .help("Show the screenshot larger")
-            if urls.count > 1 {
-                HStack(spacing: 8) {
-                    ForEach(urls.indices, id: \.self) { index in
-                        CommunityPicture(url: urls[index]) { Color.clear }
-                            .frame(width: 112, height: 63)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .strokeBorder(index == selected ? Color.accentColor : .clear, lineWidth: 2)
-                            }
-                            .contentShape(Rectangle())
-                            .onTapGesture { selected = index }
+            if pictures.count > 1 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(pictures.indices, id: \.self) { index in
+                            CommunityPicture(url: pictures[index].url) { Color.clear }
+                                .frame(width: 112, height: 63)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .strokeBorder(index == selected ? Color.accentColor : .clear, lineWidth: 2)
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture { selected = index }
+                                .help(pictures[index].label)
+                        }
                     }
+                    .padding(.bottom, 4)
                 }
             }
-            Text("Screenshots from community checks, where a contributor installed the game from its official installer and played it. Pictures belong to the game's publisher.")
+            Text("Screenshots from community checks, where a contributor installed the game from its official installer and played it, each labelled with the setup it was captured with. Pictures belong to the game's publisher.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -626,19 +662,22 @@ private struct InlineGallery: View {
     }
 }
 
-/// A recipe's screenshots, large, with thumbnails to switch between them.
+/// A game's screenshots, large, with thumbnails to switch between them.
 struct ScreenshotGallery: View {
-    let urls: [URL]
+    let pictures: [GalleryPicture]
     @State var selected = 0
 
     var body: some View {
+        let current = pictures[min(selected, pictures.count - 1)]
         VStack(spacing: 8) {
-            CommunityPicture(url: urls[min(selected, urls.count - 1)]) { ProgressView() }
+            CommunityPicture(url: current.url) { ProgressView() }
                 .frame(width: 960, height: 540)
-            if urls.count > 1 {
+                .overlay(alignment: .bottomTrailing) { SetupLabel(text: current.label) }
+                .pagingArrows(index: $selected, count: pictures.count, keyboard: true)
+            if pictures.count > 1 {
                 HStack(spacing: 8) {
-                    ForEach(urls.indices, id: \.self) { index in
-                        CommunityPicture(url: urls[index]) { Color.clear }
+                    ForEach(pictures.indices, id: \.self) { index in
+                        CommunityPicture(url: pictures[index].url) { Color.clear }
                             .frame(width: 96, height: 54)
                             .overlay {
                                 RoundedRectangle(cornerRadius: 6)
@@ -646,6 +685,7 @@ struct ScreenshotGallery: View {
                             }
                             .contentShape(Rectangle())
                             .onTapGesture { selected = index }
+                            .help(pictures[index].label)
                     }
                 }
             }

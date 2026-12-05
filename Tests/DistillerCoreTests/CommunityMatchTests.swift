@@ -45,15 +45,15 @@ final class CommunityMatchTests: XCTestCase {
 
     func testNewGameAndNewRecipe() throws {
         let game = try makeGame()
-        XCTAssertEqual(CommunityMatch.status(of: game, in: try index(slug: "another-game", recipeIDs: ["d3dmetal"]), published: nil), .newGame)
-        XCTAssertEqual(CommunityMatch.status(of: game, in: try index(slug: "real-game", recipeIDs: ["dxvk"]), published: nil), .newRecipe)
+        XCTAssertEqual(CommunityMatch.status(of: game, in: try index(slug: "another-game", recipeIDs: [game.recipe.id]), published: nil), .newGame)
+        XCTAssertEqual(CommunityMatch.status(of: game, in: try index(slug: "real-game", recipeIDs: ["real-game-00000000"]), published: nil), .newRecipe)
         XCTAssertTrue(CommunityStatus.newGame.canShare)
         XCTAssertTrue(CommunityStatus.newRecipe.canShare)
     }
 
     func testPublishedSurvivesYAMLAndIgnoresAuthors() throws {
         let game = try makeGame()
-        let catalogue = try index(slug: "real-game", recipeIDs: ["d3dmetal"])
+        let catalogue = try index(slug: "real-game", recipeIDs: [game.recipe.id])
         XCTAssertNotNil(CommunityMatch.indexRecipe(for: game, in: catalogue))
         // Without the catalogue's copy, a listed recipe can't be compared yet.
         XCTAssertEqual(CommunityMatch.status(of: game, in: catalogue, published: nil), .unknown)
@@ -67,7 +67,7 @@ final class CommunityMatchTests: XCTestCase {
         let game = try makeGame()
         var copy = try published(game)
         copy.env = (copy.env ?? [:]).merging(["DXVK_ASYNC": "1"]) { $1 }
-        XCTAssertEqual(CommunityMatch.status(of: game, in: try index(slug: "real-game", recipeIDs: ["d3dmetal"]), published: copy), .changed)
+        XCTAssertEqual(CommunityMatch.status(of: game, in: try index(slug: "real-game", recipeIDs: [game.recipe.id]), published: copy), .changed)
         XCTAssertTrue(CommunityStatus.changed.canShare)
     }
 
@@ -100,5 +100,20 @@ final class CommunityMatchTests: XCTestCase {
         let user = try JSONDecoder().decode(GitHubUser.self, from: Data(json.utf8))
         XCTAssertEqual(user.avatarURL?.absoluteString, "https://avatars.githubusercontent.com/u/1?v=4")
         XCTAssertEqual(user.profileURL?.absoluteString, "https://github.com/octo")
+    }
+
+    func testReportsOnlyOnThePublishedRecipe() throws {
+        let game = try makeGame()
+        let catalogue = try index(slug: "real-game", recipeIDs: [game.recipe.id])
+        XCTAssertEqual(CommunityMatch.reportTarget(for: game, in: nil, published: nil), .unknown)
+        XCTAssertEqual(CommunityMatch.reportTarget(for: game, in: catalogue, published: nil), .unknown, "The catalogue's copy isn't here yet")
+        guard case .published(let entry) = CommunityMatch.reportTarget(for: game, in: catalogue, published: try published(game)) else {
+            return XCTFail("The published recipe as it is")
+        }
+        XCTAssertEqual(entry.id, game.recipe.id)
+        var changed = try published(game)
+        changed.env = ["DXVK_ASYNC": "1"]
+        XCTAssertEqual(CommunityMatch.reportTarget(for: game, in: catalogue, published: changed), .notPublished, "Settings differ: submit it instead")
+        XCTAssertEqual(CommunityMatch.reportTarget(for: game, in: try index(slug: "real-game", recipeIDs: ["real-game-00000000"]), published: nil), .notPublished)
     }
 }

@@ -145,7 +145,7 @@ extension AppModel {
             session.finish(.failed(error.localizedDescription))
             errorMessage = error.localizedDescription
             return engine.library.load()
-                .filter { $0.isAuthored && $0.recipe.game.slug == draft.slug && $0.recipe.id == draft.recipeID }
+                .filter { $0.isAuthored && $0.recipe.game.slug == draft.slug && ConfigurationID.describes($0.recipe.id, draft.makeRecipe()) }
                 .max { $0.addedAt < $1.addedAt }
         }
     }
@@ -378,6 +378,38 @@ extension AppModel {
         return (engine.communityCheckIcon(for: game), engine.communityCheckCaptures(for: game))
     }
 
+    /// Whether the game is running: started from the library, or through its launcher.
+    func isPlaying(_ game: Game) -> Bool {
+        running[game.id] != nil || (game.launchedBy != nil && isLauncherActive(game))
+    }
+
+    /// Opens Capture Screenshots for the game (starting it if it isn't running).
+    func captureScreenshots(for game: Game) {
+        GameScreenshotsSession.show(for: game, model: self)
+    }
+
+    /// Adds screenshots from Capture Screenshots to the game's community check captures.
+    func addCommunityCaptures(_ screenshots: [Data], automatic: [Data], to game: Game) {
+        guard let engine else { return }
+        do {
+            try engine.addCommunityCaptures(screenshots, automatic: automatic, to: game)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Removes one of the community check's captures.
+    func removeCommunityCapture(_ name: String, from game: Game) {
+        guard let engine else { return }
+        do {
+            try engine.removeCommunityCapture(name, from: game)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     /// Which captures to share, cover first.
     func setSharedScreenshots(_ names: [String], for game: Game) {
         guard let engine else { return }
@@ -416,9 +448,7 @@ extension AppModel {
             ) { message in
                 Task { @MainActor in self.busyMessage = message }
             }
-            var updated = current
-            updated.submission = submission
-            try engine.library.upsert(updated)
+            try engine.library.upsert(current.submitted(submission))
             return true
         } catch {
             errorMessage = error.localizedDescription

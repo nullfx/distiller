@@ -20,6 +20,9 @@ struct RecipeWorkshopView: View {
     @State private var settings = RecipeSettings()
     @State private var title = ""
     @State private var recipeName = ""
+    /// "Built for": nil when the recipe's target is one these choices don't describe (kept as it is).
+    @State private var memoryTarget: MemoryTarget? = .any
+    @State private var chipTarget: ChipTarget? = .any
     @State private var notes = ""
     @State private var installerURL = ""
     @State private var installerArgs = ""
@@ -149,9 +152,28 @@ struct RecipeWorkshopView: View {
                     Text("Choose the game's .exe. If it isn't listed, run its installer from the Bottle tab first.")
                 }
             }
-            Section("Details") {
+            Section {
                 TextField("Game title", text: $title)
                 TextField("Recipe name", text: $recipeName, prompt: Text("Optional"))
+                if let edited = editedRecipe {
+                    LabeledContent("Configuration ID") {
+                        Text(edited.id).font(.body.monospaced()).textSelection(.enabled)
+                    }
+                }
+                Picker("Built for: memory", selection: $memoryTarget) {
+                    ForEach(MemoryTarget.allCases) { Text($0.label).tag(Optional($0)) }
+                    if memoryTarget == nil { Text("As in the recipe file").tag(MemoryTarget?.none) }
+                }
+                Picker("Built for: chip", selection: $chipTarget) {
+                    ForEach(ChipTarget.allCases) { Text($0.label).tag(Optional($0)) }
+                    if chipTarget == nil { Text("As in the recipe file").tag(ChipTarget?.none) }
+                }
+            } header: {
+                Text("Details")
+            } footer: {
+                Text("Distiller makes the configuration ID from the Wine build, graphics layer, winetricks and the Macs it's built for, so the same setup gets the same ID on every Mac. Choose \"Built for\" only for a setup meant for some Macs, such as one with low textures for 8 GB Macs.")
+            }
+            Section {
                 LabeledContent("Notes") {
                     TextEditor(text: $notes).frame(minHeight: 60)
                 }
@@ -333,9 +355,12 @@ struct RecipeWorkshopView: View {
             recipe.launch = LaunchSpec(exe: launchPath, args: recipe.launch?.args)
         }
         settings.apply(to: &recipe)
+        if let memoryTarget, let chipTarget {
+            recipe.target = RecipeTarget.from(memory: memoryTarget, chip: chipTarget, keeping: recipe.target)
+        }
         // The lowest schema that describes it, so older versions of Distiller can still read it.
         recipe.schema = max(Recipe.baseSchema, recipe.requiredSchema)
-        return recipe
+        return ConfigurationID.assigned(recipe)
     }
 
     /// Compares against the saved recipe put through the same form, so defaults the form
@@ -370,6 +395,8 @@ struct RecipeWorkshopView: View {
         }
         title = recipe.game.title
         recipeName = recipe.name ?? ""
+        memoryTarget = MemoryTarget(recipe.target)
+        chipTarget = ChipTarget(recipe.target)
         notes = recipe.notes ?? ""
         installerURL = recipe.game.installer?.url ?? ""
         installerPage = recipe.game.installer?.page ?? ""

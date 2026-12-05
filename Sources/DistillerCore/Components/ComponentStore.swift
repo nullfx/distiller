@@ -56,9 +56,10 @@ public final class ComponentStore: @unchecked Sendable {
     }
 
     /// The active version of the layer that provides `backend`.
-    public func graphicsLayer(_ backend: GraphicsBackend) -> InstalledComponent? {
+    /// The active layer for `backend`, or exactly `version` of it when given.
+    public func graphicsLayer(_ backend: GraphicsBackend, version: String? = nil) -> InstalledComponent? {
         installed()
-            .filter { $0.manifest.kind == .graphics && $0.manifest.provides == backend }
+            .filter { $0.manifest.kind == .graphics && $0.manifest.provides == backend && (version == nil || $0.manifest.version == version) }
             .sorted { VersionNumber($0.manifest.version) > VersionNumber($1.manifest.version) }
             .activeFirst(activeIDs())
             .first

@@ -253,7 +253,7 @@ struct SubmitRecipeView: View {
 
     private func footer(_ game: Game, states: [SubmissionStepState]) -> some View {
         let blocked = !SubmissionChecklist.isReady(states)
-            || (target?.recipeExists == true && target?.canRevise == false)
+            || target?.canSubmit == false
             || (target?.gameExists == false && !details.problems.isEmpty)
         let isUpdate = game.submission != nil && status?.state == .open
         let steps = SubmissionStep.allCases
@@ -324,32 +324,35 @@ struct SubmitRecipeView: View {
         let shared = game.communityCheck?.sharedCaptures ?? []
         return Section {
             if pictures.captures.isEmpty {
-                Label("The community check didn't capture any screenshots. Run it again in the app and use Capture (or ⌃⌥⌘S) while the game is running, or take them with the game's own screenshot key, which the check also collects. If capturing fails, allow Distiller in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording.", systemImage: "camera.metering.unknown")
+                Label("The community check didn't capture any screenshots. They're optional, but they help players choose. To add some, use Play and Capture below. If capturing fails, allow Distiller in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording.", systemImage: "camera.metering.unknown")
                     .foregroundStyle(.secondary)
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Screenshots from your test run")
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 10) {
-                            ForEach(pictures.captures, id: \.name) { capture in
-                                CaptureTile(url: capture.url, position: shared.firstIndex(of: capture.name))
-                                    .onTapGesture { toggle(capture.name, shared: shared, game: game) }
-                                    .contextMenu {
-                                        Button("Make Cover") {
-                                            model.setSharedScreenshots([capture.name] + shared.filter { $0 != capture.name }, for: game)
-                                        }
-                                        .disabled(shared.first == capture.name)
-                                    }
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    Text(shared.isEmpty
-                         ? "Click up to \(CommunityMedia.maxSharedScreenshots) screenshots to share them. None are shared now."
-                         : "Sharing \(shared.count) of up to \(CommunityMedia.maxSharedScreenshots). Click to add or remove; the first is the cover (right-click another to make it the cover).")
+                ScreenshotChooser(
+                    captures: pictures.captures,
+                    shared: shared,
+                    automatic: Set(game.communityCheck?.automaticCaptures ?? []),
+                    setShared: { model.setSharedScreenshots($0, for: game) },
+                    remove: { model.removeCommunityCapture($0, from: game) }
+                )
+            }
+            if CommunityCheck.isCurrent(game) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(model.isPlaying(game)
+                         ? "\(game.title) is running. Capture more screenshots from it with this recipe."
+                         : "Play \(game.title) with this recipe and capture screenshots while it runs.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(model.isPlaying(game) ? "Capture Screenshots…" : "Play and Capture…") { model.captureScreenshots(for: game) }
+                        .help("Opens a small panel above the game for capturing it (⌃⌥⌘S, Capture in 5 s, or `distiller capture` in Terminal)")
                 }
+            }
+            if let note = existingScreenshotsNote(game, sharing: !shared.isEmpty) {
+                Label(note, systemImage: "photo.on.rectangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let url = pictures.icon, let image = NSImage(contentsOf: url) {
                 Toggle(isOn: $includeIcon) {
@@ -368,19 +371,22 @@ struct SubmitRecipeView: View {
         } header: {
             Text("Pictures")
         } footer: {
-            Footnote("Shown with your recipe in the community catalogue and the Community tab. They belong to the game's publisher and are used only to identify the game. Check that nothing personal (account names, chat) is visible.")
+            Footnote("Shown on the game's page in the community catalogue and the Community tab, labelled with your recipe's setup. They belong to the game's publisher and are used only to identify the game. Check that nothing personal (account names, chat) is visible.")
         }
     }
 
-    private func toggle(_ name: String, shared: [String], game: Game) {
-        if shared.contains(name) {
-            model.setSharedScreenshots(shared.filter { $0 != name }, for: game)
-        } else if shared.count < CommunityMedia.maxSharedScreenshots {
-            model.setSharedScreenshots(shared + [name], for: game)
-        } else {
-            NSSound.beep()
-        }
+    /// When the catalogue already shows screenshots for this game: they're shown on its page
+    /// whatever this recipe shares, labelled with the setup each was captured with.
+    private func existingScreenshotsNote(_ game: Game, sharing: Bool) -> String? {
+        guard let published = model.index?.games.first(where: { $0.slug == game.recipe.game.slug }) else { return nil }
+        let others = published.recipes.filter { $0.id != target?.recipeID }.reduce(0) { $0 + ($1.screenshots?.count ?? 0) }
+        guard others > 0 else { return nil }
+        let count = others == 1 ? "a screenshot" : "\(others) screenshots"
+        return sharing
+            ? "\(published.title)'s page already shows \(count) from other recipes. Yours are added alongside them, and each is labelled with the setup it was captured with."
+            : "\(published.title)'s page already shows \(count) from other recipes, and will show them with this recipe too, labelled with the setup each was captured with. They may not show how this recipe looks, and that's fine: sharing your own is optional."
     }
+
 
     /// Where the pull request will come from, and whether it adds or revises a recipe.
     @ViewBuilder private var destinationSection: some View {
@@ -391,13 +397,7 @@ struct SubmitRecipeView: View {
                           ? "You maintain \(model.repository.fullName), so Distiller makes a new branch there for this recipe and opens a pull request from it."
                           : "Distiller copies (forks) \(model.repository.fullName) to your account, makes a branch there for this recipe, and opens a pull request.",
                           systemImage: target.isMaintainer ? "person.badge.shield.checkmark" : "arrow.triangle.branch")
-                    if target.recipeExists {
-                        Label(target.canRevise
-                              ? "The repository already has this recipe, so this is a revision of it."
-                              : "The repository already has this recipe by someone else. Give yours a different recipe ID (Edit Recipe), or ask its authors.",
-                              systemImage: target.canRevise ? "arrow.triangle.2.circlepath" : "xmark.octagon")
-                            .foregroundStyle(target.canRevise ? Color.primary : Color.red)
-                    }
+                    PlacementLabel(target: target, title: game?.title ?? "the game")
                     if !target.gameExists {
                         Label("This is the first recipe for this game, so its catalogue entry is added too.", systemImage: "plus.square.on.square")
                     }
@@ -460,7 +460,10 @@ private struct CommunityCheckSection: View {
         Section {
             if let check = game.communityCheck {
                 let current = CommunityCheck.isCurrent(game)
-                Label(current ? "Passed \(check.checkedAt.formatted(date: .abbreviated, time: .shortened))" : "Out of date: the recipe changed since it passed",
+                let changes = CommunityCheck.changes(game)
+                Label(current ? "Passed \(check.checkedAt.formatted(date: .abbreviated, time: .shortened))"
+                      : changes.isEmpty ? "Out of date: the recipe changed since it passed"
+                      : "Out of date: \(changes.joined(separator: ", ")) changed since it passed. Change \(changes.count == 1 ? "it" : "them") back, or run the check again.",
                       systemImage: current ? "checkmark.seal" : "exclamationmark.triangle")
                     .foregroundStyle(current ? .green : .orange)
                 if let exe = check.recipe.launch?.exe {
@@ -493,43 +496,6 @@ private func checkDownloadText(_ installer: PublicInstaller?) -> String {
     return "downloads the installer from the publisher"
 }
 
-/// One capture in the Submit window's filmstrip, numbered when it's shared (1 is the cover).
-private struct CaptureTile: View {
-    let url: URL
-    let position: Int?
-
-    var body: some View {
-        let image = NSImage(contentsOf: url)
-        ZStack(alignment: .topLeading) {
-            Group {
-                if let image {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                } else {
-                    Color.secondary.opacity(0.2)
-                }
-            }
-            .frame(width: 160, height: 90)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay {
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(position != nil ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: position != nil ? 3 : 1)
-            }
-            .opacity(position != nil ? 1 : 0.6)
-            if let position {
-                Text(position == 0 ? "Cover" : "\(position + 1)")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.accentColor))
-                    .foregroundStyle(.white)
-                    .padding(6)
-            }
-        }
-        .contentShape(Rectangle())
-        .help(position == nil ? "Click to share this screenshot" : "Click to stop sharing this screenshot")
-    }
-}
-
 /// A step's status in the Submit window's sidebar.
 private struct StepStatusIcon: View {
     let status: SubmissionStepStatus
@@ -554,5 +520,27 @@ private struct Footnote: View {
         Text(text)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Where a recipe goes among its game's published configurations, in words.
+struct PlacementLabel: View {
+    let target: SubmissionTarget
+    let title: String
+
+    var body: some View {
+        switch target.placement {
+        case .newConfiguration:
+            Label("A new configuration for \(title), submitted as \(target.recipeID).", systemImage: "plus.circle")
+        case .newVariant(let number):
+            Label("\(title) already has this configuration (the same Wine, graphics layer and winetricks) with other settings, so yours is added beside it as variant \(number), \(target.recipeID). Neither replaces the other.",
+                  systemImage: "square.stack")
+        case .revision:
+            Label("You're one of the authors of \(target.recipeID), so this revises it.", systemImage: "arrow.triangle.2.circlepath")
+        case .alreadyPublished(let id):
+            Label("The repository already has this recipe with the same settings, as \(id). There's nothing new to submit: use Report How It Ran… to add how it ran on your Mac.",
+                  systemImage: "checkmark.seal")
+                .foregroundStyle(.orange)
+        }
     }
 }

@@ -181,7 +181,17 @@ pre code { background: none; padding: 0; }
 .description { white-space: pre-line; margin: 0; }
 .link-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .gallery-main { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; background: var(--bg-sunk); cursor: zoom-in; border: 0; padding: 0; }
+.gallery-main { position: relative; }
 .gallery-main img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
+.gallery-stage { position: relative; }
+.gallery-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 8px; background: rgb(0 0 0 / 0.45); color: #fff; font-size: 1.6rem; line-height: 1; cursor: pointer; opacity: 0; transition: opacity 0.12s ease-out; }
+.gallery-arrow[hidden] { display: none; }
+.gallery-arrow.previous { left: 10px; }
+.gallery-arrow.next { right: 10px; }
+.gallery-stage:hover .gallery-arrow, .gallery-arrow:focus-visible { opacity: 1; }
+@media (hover: none) { .gallery-arrow { opacity: 1; } }
+.setup-label { position: absolute; right: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 3px 8px; border-radius: 5px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 0.75rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.lightbox-label { margin: 8px 0 0; font-size: 0.85rem; color: #f3ede7; text-align: center; }
 .thumbs { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .thumbs button { padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; }
 .thumbs button[aria-pressed="true"] { border-color: var(--copper); }
@@ -190,6 +200,7 @@ pre code { background: none; padding: 0; }
 .recipe:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
 .recipe-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
 .recipe-head h3 { margin: 0 0 4px; }
+.recipe-id { margin: 0 0 6px; font-size: 0.85rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 dl.details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 12px 0 0; font-size: 0.93rem; }
 dl.details dt { color: var(--text-muted); }
 dl.details dd { margin: 0; overflow-wrap: anywhere; }

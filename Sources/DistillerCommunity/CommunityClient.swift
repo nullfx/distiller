@@ -60,13 +60,19 @@ public final class CommunityClient: @unchecked Sendable {
         self.session = session
     }
 
+    /// A request that skips the HTTP cache. GitHub Pages sends `max-age=600`, so without this
+    /// Refresh could return the index from before a merge for up to ten minutes.
+    static func fresh(_ url: URL) -> URLRequest {
+        URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
     public func cachedIndex() -> CommunityIndex? {
         guard let data = try? Data(contentsOf: cacheFile) else { return nil }
         return try? JSONDecoder().decode(CommunityIndex.self, from: data)
     }
 
     public func refreshIndex() async throws -> CommunityIndex {
-        let (data, response) = try await session.data(from: repository.indexURL)
+        let (data, response) = try await session.data(for: Self.fresh(repository.indexURL))
         try Self.checkStatus(response, url: repository.indexURL)
         let index = try JSONDecoder().decode(CommunityIndex.self, from: data)
         try FileManager.default.createDirectory(at: cacheFile.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -85,7 +91,7 @@ public final class CommunityClient: @unchecked Sendable {
             throw DistillerError.invalidRecipe("the index lists an unexpected path, \(path).")
         }
         let url = repository.rawBaseURL.appendingPathComponent(path)
-        let (data, response) = try await session.data(from: url)
+        let (data, response) = try await session.data(for: Self.fresh(url))
         try Self.checkStatus(response, url: url)
         return String(decoding: data, as: UTF8.self)
     }
@@ -97,7 +103,7 @@ public final class CommunityClient: @unchecked Sendable {
             throw DistillerError.invalidRecipe("the index lists an unexpected detail file, \(path).")
         }
         let url = repository.indexURL.deletingLastPathComponent().appendingPathComponent(path)
-        let (data, response) = try await session.data(from: url)
+        let (data, response) = try await session.data(for: Self.fresh(url))
         try Self.checkStatus(response, url: url)
         return try JSONDecoder().decode(CommunityGameDetail.self, from: data)
     }

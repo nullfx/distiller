@@ -1,6 +1,6 @@
 {
-  "schema": 3,
-  "generated_at": "2026-12-04T06:00:21Z",
+  "schema": 4,
+  "generated_at": "2026-12-05T07:10:46Z",
   "repository": "https://github.com/nullfx/distiller-recipes",
   "games": [
     {
@@ -18,48 +18,21 @@
       "icon": "media/example-dx11-game/icon.png",
       "recipes": [
         {
-          "id": "d3dmetal",
-          "path": "recipes/example-dx11-game/d3dmetal.yaml",
-          "graphics": "d3dmetal",
-          "runner_family": "crossover",
-          "summary": {
-            "reports": 3,
-            "measured_reports": 2,
-            "rating": 73.4,
-            "stars": 3.67,
-            "median_fps": 41.2
-          },
-          "by_hardware": {
-            "M1-Base-8gpu-8gb-macos26": {
-              "reports": 1,
-              "measured_reports": 1,
-              "rating": 33.2,
-              "stars": 2,
-              "median_fps": 24.0
-            },
-            "M3-Pro-18gpu-18gb-macos27": {
-              "reports": 2,
-              "measured_reports": 1,
-              "rating": 93.5,
-              "stars": 4.5,
-              "median_fps": 58.4
-            }
-          },
-          "name": "D3DMetal, default settings",
-          "screenshots": [
-            "media/example-dx11-game/d3dmetal/1.jpg",
-            "media/example-dx11-game/d3dmetal/2.jpg"
-          ]
-        },
-        {
-          "id": "dxmt-low-memory",
-          "path": "recipes/example-dx11-game/dxmt-low-memory.yaml",
+          "id": "example-dx11-game-023bf796",
+          "configuration": "example-dx11-game-023bf796",
+          "variant": 1,
+          "revision": "281cc18a9f1c",
+          "path": "recipes/example-dx11-game/example-dx11-game-023bf796.yaml",
           "graphics": "dxmt",
           "runner_family": "any",
+          "winetricks": [
+            "vcrun2022"
+          ],
           "summary": {
             "reports": 1,
             "measured_reports": 1,
             "rating": 58.3,
+            "ranked": 52.1,
             "stars": 3,
             "median_fps": 30.0
           },
@@ -68,18 +41,90 @@
               "reports": 1,
               "measured_reports": 1,
               "rating": 58.3,
+              "ranked": 52.1,
               "stars": 3,
               "median_fps": 30.0
             }
           },
-          "name": "DXMT for 8 GB Macs",
-          "forked_from": "example-dx11-game/d3dmetal"
+          "target": {
+            "max_memory_gb": 8
+          },
+          "name": "Low textures for 8 GB Macs",
+          "forked_from": "example-dx11-game/example-dx11-game-84d4d597"
+        },
+        {
+          "id": "example-dx11-game-84d4d597",
+          "configuration": "example-dx11-game-84d4d597",
+          "variant": 1,
+          "revision": "386f8f7d7dc2",
+          "path": "recipes/example-dx11-game/example-dx11-game-84d4d597.yaml",
+          "graphics": "d3dmetal",
+          "runner_family": "crossover",
+          "winetricks": [
+            "d3dcompiler_47",
+            "vcrun2022"
+          ],
+          "summary": {
+            "reports": 3,
+            "measured_reports": 2,
+            "rating": 73.4,
+            "ranked": 61.7,
+            "stars": 3.67,
+            "median_fps": 41.2
+          },
+          "by_hardware": {
+            "M1-Base-8gpu-8gb-macos26": {
+              "reports": 1,
+              "measured_reports": 1,
+              "rating": 33.2,
+              "ranked": 45.8,
+              "stars": 2,
+              "median_fps": 24.0
+            },
+            "M3-Pro-18gpu-18gb-macos27": {
+              "reports": 2,
+              "measured_reports": 1,
+              "rating": 93.5,
+              "ranked": 67.4,
+              "stars": 4.5,
+              "median_fps": 58.4
+            }
+          },
+          "name": "Default settings",
+          "screenshots": [
+            "media/example-dx11-game/example-dx11-game-84d4d597/1.jpg",
+            "media/example-dx11-game/example-dx11-game-84d4d597/2.jpg"
+          ]
+        },
+        {
+          "id": "example-dx11-game-84d4d597-2",
+          "configuration": "example-dx11-game-84d4d597",
+          "variant": 2,
+          "revision": "50687afdb249",
+          "path": "recipes/example-dx11-game/example-dx11-game-84d4d597-2.yaml",
+          "graphics": "d3dmetal",
+          "runner_family": "crossover",
+          "winetricks": [
+            "d3dcompiler_47",
+            "vcrun2022"
+          ],
+          "summary": {
+            "reports": 0,
+            "measured_reports": 0,
+            "rating": null,
+            "ranked": null,
+            "stars": null,
+            "median_fps": null
+          },
+          "by_hardware": {},
+          "name": "Full screen, borderless"
         }
       ],
       "summary": {
         "reports": 4,
         "measured_reports": 3,
         "rating": 69.6,
+        "ranked": 61.2,
         "stars": 3.5,
         "median_fps": 30.0
       },
@@ -101,14 +146,22 @@
       "detail": "games/example-legacy-dx9-game.json",
       "recipes": [
         {
-          "id": "wined3d",
-          "path": "recipes/example-legacy-dx9-game/wined3d.yaml",
+          "id": "example-legacy-dx9-game-6c74ceaa",
+          "configuration": "example-legacy-dx9-game-6c74ceaa",
+          "variant": 1,
+          "revision": "12aabd36becf",
+          "path": "recipes/example-legacy-dx9-game/example-legacy-dx9-game-6c74ceaa.yaml",
           "graphics": "wined3d",
           "runner_family": "any",
+          "winetricks": [
+            "d3dx9",
+            "xact"
+          ],
           "summary": {
             "reports": 1,
             "measured_reports": 0,
             "rating": 70.0,
+            "ranked": 55.0,
             "stars": 2,
             "median_fps": null
           },
@@ -117,6 +170,7 @@
               "reports": 1,
               "measured_reports": 0,
               "rating": 70.0,
+              "ranked": 55.0,
               "stars": 2,
               "median_fps": null
             }
@@ -128,6 +182,7 @@
         "reports": 1,
         "measured_reports": 0,
         "rating": 70.0,
+        "ranked": 55.0,
         "stars": 2,
         "median_fps": null
       },
@@ -135,106 +190,6 @@
         "wined3d"
       ],
       "updated": "2026-11-04"
-    },
-    {
-      "slug": "guild-wars",
-      "title": "Guild Wars",
-      "publisher": "ArenaNet",
-      "developer": "ArenaNet / NCSoft",
-      "release_year": 2005,
-      "genres": [
-        "mmo",
-        "rpg"
-      ],
-      "description": "Guild Wars is a fantasy online RPG where players explore Tyria, complete campaigns, customize heroes with skills, and battle cooperatively or competitively.",
-      "website": "https://guildwars.com",
-      "installer": {
-        "url": "https://cloudfront.guildwars2.com/client/GwSetup.exe"
-      },
-      "detail": "games/guild-wars.json",
-      "icon": "media/guild-wars/icon.png",
-      "recipes": [
-        {
-          "id": "dxvk",
-          "path": "recipes/guild-wars/dxvk.yaml",
-          "graphics": "dxvk",
-          "runner_family": "winehq",
-          "summary": {
-            "reports": 0,
-            "measured_reports": 0,
-            "rating": null,
-            "stars": null,
-            "median_fps": null
-          },
-          "by_hardware": {},
-          "screenshots": [
-            "media/guild-wars/dxvk/1.jpg",
-            "media/guild-wars/dxvk/2.jpg",
-            "media/guild-wars/dxvk/3.jpg"
-          ]
-        }
-      ],
-      "summary": {
-        "reports": 0,
-        "measured_reports": 0,
-        "rating": null,
-        "stars": null,
-        "median_fps": null
-      },
-      "graphics": [
-        "dxvk"
-      ],
-      "updated": null
-    },
-    {
-      "slug": "guild-wars-2",
-      "title": "Guild Wars 2",
-      "publisher": "ArenaNet",
-      "developer": "ArenaNet / NCSoft",
-      "release_year": 2012,
-      "genres": [
-        "mmo"
-      ],
-      "description": "Guild Wars 2 is an online role-playing game with fast-paced action combat, a rich and detailed universe of stories, awe-inspiring landscapes to explore, two challenging player vs. player modes—and no subscription fees!",
-      "website": "https://guildwars2.com",
-      "installer": {
-        "url": "https://cloudfront.guildwars2.com/client/branches/Gw2Setup-64.exe"
-      },
-      "detail": "games/guild-wars-2.json",
-      "icon": "media/guild-wars-2/icon.png",
-      "recipes": [
-        {
-          "id": "dxvk",
-          "path": "recipes/guild-wars-2/dxvk.yaml",
-          "graphics": "dxvk",
-          "runner_family": "winehq",
-          "summary": {
-            "reports": 0,
-            "measured_reports": 0,
-            "rating": null,
-            "stars": null,
-            "median_fps": null
-          },
-          "by_hardware": {},
-          "name": "Guild Wars 2",
-          "screenshots": [
-            "media/guild-wars-2/dxvk/1.jpg",
-            "media/guild-wars-2/dxvk/2.jpg",
-            "media/guild-wars-2/dxvk/3.jpg"
-          ]
-        }
-      ],
-      "summary": {
-        "reports": 0,
-        "measured_reports": 0,
-        "rating": null,
-        "stars": null,
-        "median_fps": null
-      },
-      "graphics": [
-        "dxvk"
-      ],
-      "updated": null
     }
   ]
 }

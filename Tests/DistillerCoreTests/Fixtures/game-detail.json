@@ -1,5 +1,5 @@
 {
-  "schema": 3,
+  "schema": 4,
   "repository": "https://github.com/nullfx/distiller-recipes",
   "slug": "example-dx11-game",
   "title": "Example DX11 Game",
@@ -15,14 +15,156 @@
   "icon": "media/example-dx11-game/icon.png",
   "recipes": [
     {
-      "id": "d3dmetal",
-      "path": "recipes/example-dx11-game/d3dmetal.yaml",
+      "id": "example-dx11-game-023bf796",
+      "configuration": "example-dx11-game-023bf796",
+      "variant": 1,
+      "revision": "281cc18a9f1c",
+      "path": "recipes/example-dx11-game/example-dx11-game-023bf796.yaml",
+      "graphics": "dxmt",
+      "runner_family": "any",
+      "winetricks": [
+        "vcrun2022"
+      ],
+      "summary": {
+        "reports": 1,
+        "measured_reports": 1,
+        "rating": 58.3,
+        "ranked": 52.1,
+        "stars": 3,
+        "median_fps": 30.0
+      },
+      "by_hardware": {
+        "M1-Base-8gpu-8gb-macos26": {
+          "reports": 1,
+          "measured_reports": 1,
+          "rating": 58.3,
+          "ranked": 52.1,
+          "stars": 3,
+          "median_fps": 30.0
+        }
+      },
+      "target": {
+        "max_memory_gb": 8
+      },
+      "name": "Low textures for 8 GB Macs",
+      "forked_from": "example-dx11-game/example-dx11-game-84d4d597",
+      "recipe": {
+        "schema": 4,
+        "id": "example-dx11-game-023bf796",
+        "name": "Low textures for 8 GB Macs",
+        "forked_from": "example-dx11-game/example-dx11-game-84d4d597",
+        "authors": [
+          "distiller-maintainers"
+        ],
+        "target": {
+          "max_memory_gb": 8
+        },
+        "game": {
+          "title": "Example DX11 Game",
+          "slug": "example-dx11-game"
+        },
+        "stack": {
+          "runner": {
+            "family": "any",
+            "min_version": "11.0"
+          },
+          "graphics": "dxmt"
+        },
+        "prefix": {
+          "windows": "win10",
+          "winetricks": [
+            "vcrun2022"
+          ]
+        },
+        "install": [
+          {
+            "user_file": {
+              "id": "installer",
+              "prompt": "Choose the game's Windows installer (setup.exe)",
+              "to": "cache/setup.exe"
+            }
+          },
+          {
+            "run_windows": {
+              "path": "cache/setup.exe",
+              "args": [
+                "/S"
+              ]
+            }
+          }
+        ],
+        "env": {
+          "DXMT_CONFIG": "d3d11.preferredMaxFrameRate=30;"
+        },
+        "launch": {
+          "exe": "C:\\Games\\Example DX11 Game\\Game.exe",
+          "args": [
+            "-windowed",
+            "-textures=low"
+          ]
+        }
+      },
+      "reports": [
+        {
+          "schema": 3,
+          "game": "example-dx11-game",
+          "recipe": "example-dx11-game-023bf796",
+          "stars": 3,
+          "crashed": false,
+          "hardware": {
+            "chip": "Apple M1",
+            "chip_family": "M1",
+            "chip_tier": "Base",
+            "gpu_cores": 8,
+            "memory_gb": 8,
+            "macos": "26.4",
+            "rosetta": true
+          },
+          "settings": {
+            "detail": "low",
+            "frame_limit": "none",
+            "window": "1440x900"
+          },
+          "measured": {
+            "seconds": 600,
+            "fps_avg": 30.0,
+            "fps_1pct_low": 21.0,
+            "histogram": [
+              0,
+              0,
+              0,
+              2,
+              18,
+              45,
+              30,
+              5
+            ]
+          },
+          "date": "2026-11-02",
+          "notes": "Example only.",
+          "hardware_key": "M1-Base-8gpu-8gb-macos26",
+          "score": 58.3,
+          "current": true
+        }
+      ]
+    },
+    {
+      "id": "example-dx11-game-84d4d597",
+      "configuration": "example-dx11-game-84d4d597",
+      "variant": 1,
+      "revision": "386f8f7d7dc2",
+      "path": "recipes/example-dx11-game/example-dx11-game-84d4d597.yaml",
       "graphics": "d3dmetal",
       "runner_family": "crossover",
+      "winetricks": [
+        "d3dcompiler_47",
+        "vcrun2022"
+      ],
       "summary": {
         "reports": 3,
         "measured_reports": 2,
         "rating": 73.4,
+        "ranked": 61.7,
         "stars": 3.67,
         "median_fps": 41.2
       },
@@ -31,6 +173,7 @@
           "reports": 1,
           "measured_reports": 1,
           "rating": 33.2,
+          "ranked": 45.8,
           "stars": 2,
           "median_fps": 24.0
         },
@@ -38,19 +181,20 @@
           "reports": 2,
           "measured_reports": 1,
           "rating": 93.5,
+          "ranked": 67.4,
           "stars": 4.5,
           "median_fps": 58.4
         }
       },
-      "name": "D3DMetal, default settings",
+      "name": "Default settings",
       "screenshots": [
-        "media/example-dx11-game/d3dmetal/1.jpg",
-        "media/example-dx11-game/d3dmetal/2.jpg"
+        "media/example-dx11-game/example-dx11-game-84d4d597/1.jpg",
+        "media/example-dx11-game/example-dx11-game-84d4d597/2.jpg"
       ],
       "recipe": {
-        "schema": 1,
-        "id": "d3dmetal",
-        "name": "D3DMetal, default settings",
+        "schema": 4,
+        "id": "example-dx11-game-84d4d597",
+        "name": "Default settings",
         "authors": [
           "distiller-maintainers"
         ],
@@ -141,9 +285,10 @@
       },
       "reports": [
         {
-          "schema": 2,
+          "schema": 3,
           "game": "example-dx11-game",
-          "recipe": "d3dmetal",
+          "recipe": "example-dx11-game-84d4d597",
+          "revision": "000000000000",
           "stars": 2,
           "crashed": true,
           "hardware": {
@@ -177,12 +322,13 @@
           "date": "2026-11-05",
           "notes": "Example only.",
           "hardware_key": "M1-Base-8gpu-8gb-macos26",
-          "score": 33.2
+          "score": 33.2,
+          "current": false
         },
         {
-          "schema": 2,
+          "schema": 3,
           "game": "example-dx11-game",
-          "recipe": "d3dmetal",
+          "recipe": "example-dx11-game-84d4d597",
           "stars": 4,
           "crashed": false,
           "hardware": {
@@ -197,12 +343,13 @@
           "date": "2026-11-03",
           "notes": "Example only.",
           "hardware_key": "M3-Pro-18gpu-18gb-macos27",
-          "score": 90.0
+          "score": 90.0,
+          "current": true
         },
         {
-          "schema": 2,
+          "schema": 3,
           "game": "example-dx11-game",
-          "recipe": "d3dmetal",
+          "recipe": "example-dx11-game-84d4d597",
           "stars": 5,
           "crashed": false,
           "hardware": {
@@ -270,56 +417,71 @@
           "date": "2026-11-01",
           "notes": "Example only.",
           "hardware_key": "M3-Pro-18gpu-18gb-macos27",
-          "score": 97.0
+          "score": 97.0,
+          "current": true
         }
       ]
     },
     {
-      "id": "dxmt-low-memory",
-      "path": "recipes/example-dx11-game/dxmt-low-memory.yaml",
-      "graphics": "dxmt",
-      "runner_family": "any",
+      "id": "example-dx11-game-84d4d597-2",
+      "configuration": "example-dx11-game-84d4d597",
+      "variant": 2,
+      "revision": "50687afdb249",
+      "path": "recipes/example-dx11-game/example-dx11-game-84d4d597-2.yaml",
+      "graphics": "d3dmetal",
+      "runner_family": "crossover",
+      "winetricks": [
+        "d3dcompiler_47",
+        "vcrun2022"
+      ],
       "summary": {
-        "reports": 1,
-        "measured_reports": 1,
-        "rating": 58.3,
-        "stars": 3,
-        "median_fps": 30.0
+        "reports": 0,
+        "measured_reports": 0,
+        "rating": null,
+        "ranked": null,
+        "stars": null,
+        "median_fps": null
       },
-      "by_hardware": {
-        "M1-Base-8gpu-8gb-macos26": {
-          "reports": 1,
-          "measured_reports": 1,
-          "rating": 58.3,
-          "stars": 3,
-          "median_fps": 30.0
-        }
-      },
-      "name": "DXMT for 8 GB Macs",
-      "forked_from": "example-dx11-game/d3dmetal",
+      "by_hardware": {},
+      "name": "Full screen, borderless",
       "recipe": {
-        "schema": 1,
-        "id": "dxmt-low-memory",
-        "name": "DXMT for 8 GB Macs",
-        "forked_from": "example-dx11-game/d3dmetal",
+        "schema": 4,
+        "id": "example-dx11-game-84d4d597-2",
+        "name": "Full screen, borderless",
         "authors": [
           "distiller-maintainers"
         ],
+        "notes": "A DirectX 11 game installed from an installer the player already owns. Shows user_file, run_windows, winetricks, registry and two hardware overlays.\n",
         "game": {
           "title": "Example DX11 Game",
-          "slug": "example-dx11-game"
+          "slug": "example-dx11-game",
+          "publisher": "Example Studio"
         },
         "stack": {
           "runner": {
-            "family": "any",
-            "min_version": "11.0"
+            "family": "crossover",
+            "min_version": "24.0"
           },
-          "graphics": "dxmt"
+          "graphics": "d3dmetal",
+          "sync": "msync"
         },
         "prefix": {
           "windows": "win10",
+          "retina": true,
           "winetricks": [
-            "vcrun2022"
+            "vcrun2022",
+            "d3dcompiler_47"
+          ],
+          "dll_overrides": {
+            "xinput1_3": "builtin"
+          },
+          "registry": [
+            {
+              "key": "HKCU\\Software\\Wine\\Mac Driver",
+              "values": {
+                "CaptureDisplaysForFullscreen": "y"
+              }
+            }
           ]
         },
         "install": [
@@ -335,83 +497,56 @@
               "path": "cache/setup.exe",
               "args": [
                 "/S"
-              ]
+              ],
+              "wait": true
             }
           }
         ],
         "env": {
-          "DXMT_CONFIG": "d3d11.preferredMaxFrameRate=30;"
+          "MTL_HUD_ENABLED": "0"
         },
         "launch": {
           "exe": "C:\\Games\\Example DX11 Game\\Game.exe",
           "args": [
-            "-windowed",
-            "-textures=low"
+            "-fullscreen",
+            "-borderless"
           ]
         },
         "overlays": [
           {
             "when": {
-              "memory_gb": ">=16"
+              "memory_gb": "<16"
             },
-            "note": "Medium textures when memory allows",
+            "note": "Medium textures on Macs with less than 16 GB of memory",
             "args": [
               "-windowed",
               "-textures=medium"
             ]
+          },
+          {
+            "when": {
+              "chip_family": "M1"
+            },
+            "note": "Uses DXMT capped at 30 FPS on M1 Macs",
+            "stack": {
+              "graphics": "dxmt"
+            },
+            "env": {
+              "DXMT_CONFIG": "d3d11.preferredMaxFrameRate=30;"
+            }
           }
         ]
       },
-      "reports": [
-        {
-          "schema": 2,
-          "game": "example-dx11-game",
-          "recipe": "dxmt-low-memory",
-          "stars": 3,
-          "crashed": false,
-          "hardware": {
-            "chip": "Apple M1",
-            "chip_family": "M1",
-            "chip_tier": "Base",
-            "gpu_cores": 8,
-            "memory_gb": 8,
-            "macos": "26.4",
-            "rosetta": true
-          },
-          "settings": {
-            "detail": "low",
-            "frame_limit": "none",
-            "window": "1440x900"
-          },
-          "measured": {
-            "seconds": 600,
-            "fps_avg": 30.0,
-            "fps_1pct_low": 21.0,
-            "histogram": [
-              0,
-              0,
-              0,
-              2,
-              18,
-              45,
-              30,
-              5
-            ]
-          },
-          "date": "2026-11-02",
-          "notes": "Example only.",
-          "hardware_key": "M1-Base-8gpu-8gb-macos26",
-          "score": 58.3
-        }
-      ]
+      "reports": []
     }
   ],
   "summary": {
     "reports": 4,
     "measured_reports": 3,
     "rating": 69.6,
+    "ranked": 61.2,
     "stars": 3.5,
     "median_fps": 30.0
   },
-  "generated_at": "2026-12-04T06:00:21Z"
+  "generated_at": "2026-12-05T07:10:46Z"
 }

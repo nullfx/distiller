@@ -25,7 +25,10 @@ public enum CPUArch: String, Codable, CaseIterable, Sendable {
 /// The JSON Schema in the distiller-recipes repository is the reference for this format.
 public struct Recipe: Codable, Equatable, Sendable {
     /// The newest recipe schema this version of Distiller reads.
-    public static let supportedSchema = 3
+    public static let supportedSchema = 4
+    /// The schema of every recipe shared with the community: 4, which has configuration IDs
+    /// (`ConfigurationID`), `target` and `stack.graphics_version`.
+    public static let sharedSchema = 4
     /// The schema new recipes start at: 1, unless they use something newer (`requiredSchema`),
     /// so older versions of Distiller can still read them.
     public static let baseSchema = 1
@@ -37,6 +40,8 @@ public struct Recipe: Codable, Equatable, Sendable {
     public var forkedFrom: String?
     public var authors: [String]?
     public var notes: String?
+    /// The Macs this configuration is built for (schema 4); nil for any Mac.
+    public var target: RecipeTarget?
     public var game: GameInfo
     public var stack: StackSpec
     public var prefix: PrefixSpec?
@@ -46,7 +51,7 @@ public struct Recipe: Codable, Equatable, Sendable {
     public var overlays: [Overlay]?
 
     enum CodingKeys: String, CodingKey {
-        case schema, id, name, authors, notes, game, stack, prefix, install, env, launch, overlays
+        case schema, id, name, authors, notes, target, game, stack, prefix, install, env, launch, overlays
         case forkedFrom = "forked_from"
     }
 
@@ -57,6 +62,7 @@ public struct Recipe: Codable, Equatable, Sendable {
         forkedFrom: String? = nil,
         authors: [String]? = nil,
         notes: String? = nil,
+        target: RecipeTarget? = nil,
         game: GameInfo,
         stack: StackSpec,
         prefix: PrefixSpec? = nil,
@@ -71,6 +77,7 @@ public struct Recipe: Codable, Equatable, Sendable {
         self.forkedFrom = forkedFrom
         self.authors = authors
         self.notes = notes
+        self.target = target
         self.game = game
         self.stack = stack
         self.prefix = prefix
@@ -152,12 +159,84 @@ public struct RunnerRequirement: Codable, Equatable, Hashable, Sendable {
 public struct StackSpec: Codable, Equatable, Hashable, Sendable {
     public var runner: RunnerRequirement
     public var graphics: GraphicsBackend
+    /// Pins an exact version of the graphics layer, as its source lists it (schema 4).
+    public var graphicsVersion: String?
     public var sync: SyncMode?
 
-    public init(runner: RunnerRequirement, graphics: GraphicsBackend, sync: SyncMode? = nil) {
+    enum CodingKeys: String, CodingKey {
+        case runner, graphics, sync
+        case graphicsVersion = "graphics_version"
+    }
+
+    public init(runner: RunnerRequirement, graphics: GraphicsBackend, graphicsVersion: String? = nil, sync: SyncMode? = nil) {
         self.runner = runner
         self.graphics = graphics
+        self.graphicsVersion = graphicsVersion
         self.sync = sync
+    }
+}
+
+/// The Macs a configuration is built for (schema 4). Every field is optional; a Mac matches
+/// when it meets all that are given. Part of the configuration ID.
+public struct RecipeTarget: Codable, Equatable, Hashable, Sendable {
+    public var minMemoryGB: Int?
+    public var maxMemoryGB: Int?
+    /// "Base", "Pro", "Max", "Ultra". Written as a list; a single tier is read too.
+    public var chipTier: [String]?
+    public var minGPUCores: Int?
+
+    public static let tiers = ["Base", "Pro", "Max", "Ultra"]
+
+    enum CodingKeys: String, CodingKey {
+        case minMemoryGB = "min_memory_gb"
+        case maxMemoryGB = "max_memory_gb"
+        case chipTier = "chip_tier"
+        case minGPUCores = "min_gpu_cores"
+    }
+
+    public init(minMemoryGB: Int? = nil, maxMemoryGB: Int? = nil, chipTier: [String]? = nil, minGPUCores: Int? = nil) {
+        self.minMemoryGB = minMemoryGB
+        self.maxMemoryGB = maxMemoryGB
+        self.chipTier = chipTier
+        self.minGPUCores = minGPUCores
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        minMemoryGB = try container.decodeIfPresent(Int.self, forKey: .minMemoryGB)
+        maxMemoryGB = try container.decodeIfPresent(Int.self, forKey: .maxMemoryGB)
+        minGPUCores = try container.decodeIfPresent(Int.self, forKey: .minGPUCores)
+        if let one = try? container.decodeIfPresent(String.self, forKey: .chipTier) {
+            chipTier = [one]
+        } else {
+            chipTier = try container.decodeIfPresent([String].self, forKey: .chipTier)
+        }
+    }
+
+    public var isEmpty: Bool { minMemoryGB == nil && maxMemoryGB == nil && (chipTier ?? []).isEmpty && minGPUCores == nil }
+
+    /// Whether `hardware` is one of the Macs this is built for. A GPU core count the Mac
+    /// doesn't report doesn't rule it out.
+    public func matches(_ hardware: HardwareProfile) -> Bool {
+        if let min = minMemoryGB, hardware.memoryGB < min { return false }
+        if let max = maxMemoryGB, hardware.memoryGB > max { return false }
+        if let tiers = chipTier, !tiers.isEmpty, !tiers.contains(hardware.chipTier) { return false }
+        if let min = minGPUCores, let cores = hardware.gpuCores, cores < min { return false }
+        return true
+    }
+
+    /// "Macs with 8 GB of memory or less", for the app's lists.
+    public var summary: String {
+        var parts: [String] = []
+        switch (minMemoryGB, maxMemoryGB) {
+        case let (min?, max?): parts.append("\(min)–\(max) GB of memory")
+        case let (min?, nil): parts.append("\(min) GB of memory or more")
+        case let (nil, max?): parts.append("\(max) GB of memory or less")
+        case (nil, nil): break
+        }
+        if let tiers = chipTier, !tiers.isEmpty { parts.append(tiers.joined(separator: " or ") + " chips") }
+        if let cores = minGPUCores { parts.append("\(cores)+ GPU cores") }
+        return parts.isEmpty ? "Any Mac" : "Macs with " + parts.joined(separator: ", ")
     }
 }
 
@@ -368,10 +447,12 @@ public struct StringList: Codable, Equatable, Sendable, ExpressibleByArrayLitera
 }
 
 extension Recipe {
-    /// The oldest schema that can describe this recipe: 3 if a download carries both a checksum
+    /// The oldest schema that can describe this recipe: 4 if it has a target or pins a graphics
+    /// layer's version, 3 if a download carries both a checksum
     /// and a signer (either may pass), 2 if anything is verified by a publisher's signature (a
     /// `signer` download, or an installer that `updates`), else 1.
     public var requiredSchema: Int {
+        if target != nil || stack.graphicsVersion != nil { return 4 }
         let both = (install ?? []).contains { step in
             switch step {
             case .download(let download): return download.sha256 != nil && download.signer != nil
