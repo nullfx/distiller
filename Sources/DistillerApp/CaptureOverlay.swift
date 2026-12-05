@@ -70,6 +70,12 @@ private struct CaptureOverlayView: View {
             .buttonStyle(.plain)
             .disabled(!capturer.canCapture)
             .help("Capture the game's window")
+            if !open {
+                Button { pinned = true } label: { Image(systemName: "chevron.right") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .help("Show more")
+            }
             if open {
                 Button { capturer.capture(after: ScreenshotCapturer.captureDelay) } label: {
                     Label("\(ScreenshotCapturer.captureDelay) s", systemImage: "timer")
