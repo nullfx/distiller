@@ -44,6 +44,25 @@ final class ScreenshotCapturer {
     private var automaticCapture: Task<Void, Never>?
     private var captureRequests: NSObjectProtocol?
     private static weak var listening: ScreenshotCapturer?
+    @ObservationIgnored private var overlay: CaptureOverlay?
+
+    /// Swaps `panel` for the compact overlay (`CaptureOverlay`); its expand button brings the
+    /// panel back.
+    func showOverlay(hiding panel: NSPanel?) {
+        guard overlay == nil else { return }
+        panel?.orderOut(nil)
+        let overlay = CaptureOverlay(capturer: self) { [weak self, weak panel] in
+            self?.hideOverlay()
+            panel?.orderFrontRegardless()
+        }
+        overlay.show()
+        self.overlay = overlay
+    }
+
+    func hideOverlay() {
+        overlay?.close()
+        overlay = nil
+    }
 
     /// Whether a capture panel is open (only one at a time).
     static var isOpen: Bool { listening != nil }
@@ -72,6 +91,7 @@ final class ScreenshotCapturer {
     }
 
     func stop() {
+        hideOverlay()
         hotKey = nil
         automaticCapture?.cancel()
         automaticCapture = nil
@@ -165,6 +185,8 @@ final class ScreenshotCapturer {
 /// automatic capture setting, and what went wrong.
 struct CaptureControls: View {
     @Bindable var capturer: ScreenshotCapturer
+    /// Switches the panel to the compact overlay.
+    var compact: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -197,6 +219,12 @@ struct CaptureControls: View {
             .frame(minHeight: 36)
 
             HStack {
+                if let compact {
+                    Button(action: compact) {
+                        Label("Overlay", systemImage: "rectangle.inset.topright.filled")
+                    }
+                    .help("Swap this panel for a small overlay with a capture button, for playing full screen on one display. Drag it anywhere; hover over it for more.")
+                }
                 Spacer()
                 Button {
                     capturer.capture(after: ScreenshotCapturer.captureDelay)

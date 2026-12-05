@@ -12,10 +12,12 @@ public enum CommunityMedia {
     public static let iconMinPixels = 32
     public static let iconMaxPixels = 256
     public static let iconMaxBytes = 256 * 1024
-    /// Screenshots are JPEGs, 320–1600 pixels wide.
+    /// Screenshots are JPEGs, 320–1920 pixels wide, at most 900 KB, encoded at 70% quality or
+    /// better: a large, detailed picture is made smaller rather than blurrier.
     public static let screenshotMinWidth = 320
-    public static let screenshotMaxWidth = 1600
-    public static let screenshotMaxBytes = 600 * 1024
+    public static let screenshotMaxWidth = 1920
+    public static let screenshotMaxBytes = 900 * 1024
+    static let screenshotQualities = [0.9, 0.85, 0.8, 0.75, 0.7]
 
     /// Captures kept from one community check, and how many of them a recipe can share
     /// (the first shared one is its cover).
@@ -44,19 +46,24 @@ public enum CommunityMedia {
         return encoded
     }
 
-    /// A screenshot scaled to at most 1600 pixels wide, flattened onto black (window captures
-    /// can have transparent corners) and saved as a JPEG under 600 KB. Nil when it's too small.
+    /// A screenshot scaled to at most 1920 pixels wide, flattened onto black (window captures
+    /// can have transparent corners) and saved as a JPEG of at most 900 KB at 70% quality or
+    /// better; when even that is too large, it's made smaller (down to 320 pixels wide).
+    /// Nil when it's too small to begin with.
     public static func screenshot(from data: Data) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
               image.width >= screenshotMinWidth, image.height >= 1 else { return nil }
-        let width = min(image.width, screenshotMaxWidth)
-        let height = max(1, Int((Double(image.height) * Double(width) / Double(image.width)).rounded()))
-        guard let scaled = draw(image, width: width, height: height, opaque: true) else { return nil }
-        for quality in [0.85, 0.75, 0.65, 0.5, 0.35] {
-            if let encoded = encode(scaled, as: .jpeg, quality: quality), encoded.count <= screenshotMaxBytes {
-                return encoded
+        var width = min(image.width, screenshotMaxWidth)
+        while width >= screenshotMinWidth {
+            let height = max(1, Int((Double(image.height) * Double(width) / Double(image.width)).rounded()))
+            guard let scaled = draw(image, width: width, height: height, opaque: true) else { return nil }
+            for quality in screenshotQualities {
+                if let encoded = encode(scaled, as: .jpeg, quality: quality), encoded.count <= screenshotMaxBytes {
+                    return encoded
+                }
             }
+            width = width == screenshotMinWidth ? 0 : max(screenshotMinWidth, width * 4 / 5)
         }
         return nil
     }

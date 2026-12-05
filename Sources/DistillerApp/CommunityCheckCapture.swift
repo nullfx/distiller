@@ -70,6 +70,11 @@ final class CommunityCheckCaptureSession {
         continuation = nil
     }
 
+    /// Swaps the panel for the compact overlay.
+    func compact() {
+        capturer.showOverlay(hiding: panel)
+    }
+
     func works() {
         guard let gameProgram else { return }
         finish(.works(program: gameProgram, screenshots: capturer.captures, automatic: capturer.automatic))
@@ -88,6 +93,7 @@ final class CommunityCheckCaptureSession {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.standardWindowButton(.closeButton)?.isHidden = true
+        panel.sharingType = .none
         let hosting = FittingHostingView(rootView: CapturePanelView(session: self))
         panel.contentView = hosting
         hosting.fitWindow()
@@ -136,7 +142,7 @@ private struct CapturePanelView: View {
                 Text(problem).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
 
-            CaptureControls(capturer: session.capturer)
+            CaptureControls(capturer: session.capturer) { session.compact() }
 
             Divider()
             Text("Did it reach its login screen or menu? Answering closes everything in the test bottle.")

@@ -31,6 +31,7 @@ final class GameScreenshotsSession {
     /// Opens the panel for `game`, starting the game unless it's running already.
     static func show(for game: Game, model: AppModel) {
         if let open {
+            open.capturer.hideOverlay()
             open.panel?.orderFrontRegardless()
             return
         }
@@ -47,6 +48,11 @@ final class GameScreenshotsSession {
         open = session
         if !model.isPlaying(game) { model.launch(game) }
         session.present()
+    }
+
+    /// Swaps the panel for the compact overlay.
+    func compact() {
+        capturer.showOverlay(hiding: panel)
     }
 
     func finish(keeping: Bool) {
@@ -72,6 +78,7 @@ final class GameScreenshotsSession {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.standardWindowButton(.closeButton)?.isHidden = true
+        panel.sharingType = .none
         let hosting = FittingHostingView(rootView: GameScreenshotsPanelView(session: self))
         panel.contentView = hosting
         hosting.fitWindow()
@@ -96,7 +103,7 @@ private struct GameScreenshotsPanelView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            CaptureControls(capturer: capturer)
+            CaptureControls(capturer: capturer) { session.compact() }
 
             Divider()
             HStack {

@@ -40,12 +40,12 @@ final class CommunityMediaTests: XCTestCase {
         XCTAssertNil(CommunityMedia.icon(from: Data("not an image".utf8)))
     }
 
-    func testScreenshotIsAnOpaqueJPEGOfAtMost1600Wide() throws {
+    func testScreenshotIsAnOpaqueJPEGOfAtMost1920Wide() throws {
         let shot = try XCTUnwrap(CommunityMedia.screenshot(from: Self.image(width: 3024, height: 1890, alpha: 0.5)))
         let info = Self.properties(shot)
         XCTAssertEqual(info.type, UTType.jpeg.identifier)
-        XCTAssertEqual(info.width, 1600)
-        XCTAssertEqual(info.height, 1000)
+        XCTAssertEqual(info.width, 1920)
+        XCTAssertEqual(info.height, 1200)
         XCTAssertFalse(info.alpha)
         XCTAssertLessThanOrEqual(shot.count, CommunityMedia.screenshotMaxBytes)
         XCTAssertEqual(Self.properties(try XCTUnwrap(CommunityMedia.screenshot(from: Self.image(width: 800, height: 600)))).width, 800)

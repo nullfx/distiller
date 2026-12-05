@@ -327,32 +327,13 @@ struct SubmitRecipeView: View {
                 Label("The community check didn't capture any screenshots. They're optional, but they help players choose. To add some, use Play and Capture below. If capturing fails, allow Distiller in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording.", systemImage: "camera.metering.unknown")
                     .foregroundStyle(.secondary)
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Screenshots from your test run")
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 10) {
-                            ForEach(pictures.captures, id: \.name) { capture in
-                                CaptureTile(url: capture.url, position: shared.firstIndex(of: capture.name),
-                                            isAutomatic: game.communityCheck?.automaticCaptures?.contains(capture.name) == true)
-                                    .onTapGesture { toggle(capture.name, shared: shared, game: game) }
-                                    .contextMenu {
-                                        Button("Make Cover") {
-                                            model.setSharedScreenshots([capture.name] + shared.filter { $0 != capture.name }, for: game)
-                                        }
-                                        .disabled(shared.first == capture.name)
-                                        Divider()
-                                        Button("Remove") { model.removeCommunityCapture(capture.name, from: game) }
-                                    }
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    Text(shared.isEmpty
-                         ? "Click up to \(CommunityMedia.maxSharedScreenshots) screenshots to share them. None are shared now."
-                         : "Sharing \(shared.count) of up to \(CommunityMedia.maxSharedScreenshots). Click to add or remove; the first is the cover (right-click another to make it the cover).")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                ScreenshotChooser(
+                    captures: pictures.captures,
+                    shared: shared,
+                    automatic: Set(game.communityCheck?.automaticCaptures ?? []),
+                    setShared: { model.setSharedScreenshots($0, for: game) },
+                    remove: { model.removeCommunityCapture($0, from: game) }
+                )
             }
             if CommunityCheck.isCurrent(game) {
                 HStack(alignment: .firstTextBaseline) {
@@ -406,15 +387,6 @@ struct SubmitRecipeView: View {
             : "\(published.title)'s page already shows \(count) from other recipes, and will show them with this recipe too, labelled with the setup each was captured with. They may not show how this recipe looks, and that's fine: sharing your own is optional."
     }
 
-    private func toggle(_ name: String, shared: [String], game: Game) {
-        if shared.contains(name) {
-            model.setSharedScreenshots(shared.filter { $0 != name }, for: game)
-        } else if shared.count < CommunityMedia.maxSharedScreenshots {
-            model.setSharedScreenshots(shared + [name], for: game)
-        } else {
-            NSSound.beep()
-        }
-    }
 
     /// Where the pull request will come from, and whether it adds or revises a recipe.
     @ViewBuilder private var destinationSection: some View {
@@ -519,56 +491,6 @@ private func checkDownloadText(_ installer: PublicInstaller?) -> String {
         return "opens the publisher's download page for you to download the installer"
     }
     return "downloads the installer from the publisher"
-}
-
-/// One capture in the Submit window's filmstrip, numbered when it's shared (1 is the cover).
-private struct CaptureTile: View {
-    let url: URL
-    let position: Int?
-    var isAutomatic = false
-
-    var body: some View {
-        let image = NSImage(contentsOf: url)
-        ZStack(alignment: .topLeading) {
-            Group {
-                if let image {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                } else {
-                    Color.secondary.opacity(0.2)
-                }
-            }
-            .frame(width: 160, height: 90)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay {
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(position != nil ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: position != nil ? 3 : 1)
-            }
-            .opacity(position != nil ? 1 : 0.6)
-            if let position {
-                Text(position == 0 ? "Cover" : "\(position + 1)")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.accentColor))
-                    .foregroundStyle(.white)
-                    .padding(6)
-            }
-        }
-        .overlay(alignment: .bottomLeading) {
-            if isAutomatic {
-                Text("Auto")
-                    .font(.caption2.weight(.medium))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(.black.opacity(0.6), in: Capsule())
-                    .foregroundStyle(.white)
-                    .padding(6)
-                    .help("Captured automatically while the game ran")
-            }
-        }
-        .contentShape(Rectangle())
-        .help(position == nil ? "Click to share this screenshot" : "Click to stop sharing this screenshot")
-    }
 }
 
 /// A step's status in the Submit window's sidebar.
