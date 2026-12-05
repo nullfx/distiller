@@ -21,6 +21,7 @@ struct Distiller: AsyncParsableCommand {
             GamesCommand.self,
             LaunchCommand.self,
             CommunityCommand.self,
+            CaptureCommand.self,
             GitHubCommand.self,
             StorageCommand.self,
             McpCommand.self,

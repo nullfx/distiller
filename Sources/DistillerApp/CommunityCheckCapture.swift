@@ -45,9 +45,13 @@ final class CommunityCheckCaptureSession {
     private var hotKey: GlobalHotKey?
     private var refresh: Task<Void, Never>?
     private var automaticCapture: Task<Void, Never>?
+    private var captureRequests: NSObjectProtocol?
+    /// Seconds left before a delayed capture (Capture in 5 s, or `distiller capture --delay`).
+    private(set) var countdown: Int?
     private var continuation: CheckedContinuation<CommunityCheckOutcome, Never>?
 
-    var canCapture: Bool { !isCapturing && captures.count < CommunityMedia.maxCaptures }
+    var canCapture: Bool { !isCapturing && countdown == nil && captures.count < CommunityMedia.maxCaptures }
+    nonisolated static let captureDelay = 5
 
     private init(check: CommunityCheckSession) {
         self.check = check
@@ -63,28 +67,68 @@ final class CommunityCheckCaptureSession {
     }
 
     func capture() {
-        guard canCapture else { return }
+        Task { await takeCapture() }
+    }
+
+    /// Waits `seconds`, counting down in the panel, so the player can switch back to the game
+    /// (for games that keep ⌃⌥⌘S for themselves), then captures.
+    func capture(after seconds: Int = CommunityCheckCaptureSession.captureDelay) {
+        Task { await takeCapture(after: seconds) }
+    }
+
+    /// Captures the game's window. Nil when it worked, otherwise what went wrong.
+    @discardableResult
+    private func takeCapture(after seconds: Int = 0) async -> String? {
+        guard canCapture else {
+            return captures.count >= CommunityMedia.maxCaptures
+                ? "There are already \(CommunityMedia.maxCaptures) captures, the most a check keeps."
+                : "Another capture is under way."
+        }
+        if seconds > 0 {
+            for remaining in stride(from: seconds, to: 0, by: -1) {
+                countdown = remaining
+                try? await Task.sleep(for: .seconds(1))
+            }
+            countdown = nil
+            guard canCapture else { return "Another capture is under way." }
+        }
         isCapturing = true
         message = nil
         let name = gameProgram?.program.name
-        Task {
-            let raw = await GameWindowCapture.capture(programName: name)
-            let jpeg = await Task.detached { raw.flatMap(CommunityMedia.screenshot(from:)) }.value
-            isCapturing = false
-            guard let jpeg, let image = NSImage(data: jpeg) else {
-                message = raw == nil
-                    ? "Couldn't capture a window from the test bottle. If macOS asked, allow Distiller in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording, then try again."
-                    : "The window is too small to capture (it needs to be at least \(CommunityMedia.screenshotMinWidth) pixels wide)."
-                NSSound.beep()
-                return
-            }
-            captures.append(jpeg)
-            thumbnails.append(image)
-            NSSound(named: "Pop")?.play()
-            flash = true
-            try? await Task.sleep(for: .milliseconds(180))
-            flash = false
+        let raw = await GameWindowCapture.capture(programName: name)
+        let jpeg = await Task.detached { raw.flatMap(CommunityMedia.screenshot(from:)) }.value
+        isCapturing = false
+        guard let jpeg, let image = NSImage(data: jpeg) else {
+            let problem = raw == nil
+                ? "Couldn't capture a window from the test bottle. If macOS asked, allow Distiller in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording, then try again."
+                : "The window is too small to capture (it needs to be at least \(CommunityMedia.screenshotMinWidth) pixels wide)."
+            message = problem
+            NSSound.beep()
+            return problem
         }
+        captures.append(jpeg)
+        thumbnails.append(image)
+        NSSound(named: "Pop")?.play()
+        flash = true
+        try? await Task.sleep(for: .milliseconds(180))
+        flash = false
+        return nil
+    }
+
+    /// A `distiller capture` request: answer at once, then with how it went.
+    private func captureOnRequest(id: String, delay: Int) {
+        reply(to: id, .accepted, nil)
+        Task {
+            let problem = await takeCapture(after: delay)
+            reply(to: id, problem == nil ? .captured : .failed,
+                  problem ?? "Captured. The check has \(captures.count) of up to \(CommunityMedia.maxCaptures) captures.")
+        }
+    }
+
+    private func reply(to id: String, _ status: CaptureRequest.Status, _ message: String?) {
+        var info: [String: String] = [CaptureRequest.idKey: id, CaptureRequest.statusKey: status.rawValue]
+        info[CaptureRequest.messageKey] = message
+        DistributedNotificationCenter.default().postNotificationName(CaptureRequest.reply, object: nil, userInfo: info, deliverImmediately: true)
     }
 
     /// Starts an installed program and makes it the game's program.
@@ -103,6 +147,8 @@ final class CommunityCheckCaptureSession {
         refresh = nil
         automaticCapture?.cancel()
         automaticCapture = nil
+        if let captureRequests { DistributedNotificationCenter.default().removeObserver(captureRequests) }
+        captureRequests = nil
         hotKey = nil
         panel?.orderOut(nil)
         panel = nil
@@ -122,7 +168,7 @@ final class CommunityCheckCaptureSession {
         while !Task.isCancelled {
             try? await Task.sleep(for: CommunityMedia.automaticCaptureInterval)
             guard !Task.isCancelled else { return }
-            guard capturesAutomatically, hasScreenRecording, !isCapturing,
+            guard capturesAutomatically, hasScreenRecording, !isCapturing, countdown == nil,
                   automatic.count < CommunityMedia.maxAutomaticCaptures,
                   let program = gameProgram, running.contains(program) else { continue }
             let raw = await GameWindowCapture.capture(programName: program.program.name)
@@ -173,6 +219,11 @@ final class CommunityCheckCaptureSession {
             }
         }
         automaticCapture = Task { [weak self] in await self?.captureAutomatically() }
+        captureRequests = DistributedNotificationCenter.default().addObserver(forName: CaptureRequest.request, object: nil, queue: .main) { [weak self] note in
+            let id = note.userInfo?[CaptureRequest.idKey] as? String ?? ""
+            let delay = min(max(note.userInfo?[CaptureRequest.delayKey] as? Int ?? 0, 0), CaptureRequest.maxDelay)
+            MainActor.assumeIsolated { self?.captureOnRequest(id: id, delay: delay) }
+        }
         NSApp.requestUserAttention(.informationalRequest)
     }
 }
@@ -188,7 +239,7 @@ private struct CapturePanelView: View {
                 Text(session.installerIsRunning ? "The installer is running. Follow its steps." : "The installer has finished.")
                     .font(.callout)
             }
-            Text("Some installers start a launcher or the game themselves. Play until \(session.check.title) reaches its login screen or menu, or further, and capture what's worth sharing with \(CommunityCheckCaptureSession.hotKeyDescription) or Capture.")
+            Text("Some installers start a launcher or the game themselves. Play until \(session.check.title) reaches its login screen or menu, or further, and capture what's worth sharing with \(CommunityCheckCaptureSession.hotKeyDescription) or Capture. If the game keeps \(CommunityCheckCaptureSession.hotKeyDescription) for itself, use Capture in \(CommunityCheckCaptureSession.captureDelay) s and switch back to the game, or run `distiller capture` in Terminal.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -220,6 +271,22 @@ private struct CapturePanelView: View {
                     Text("\(session.captures.count) of \(CommunityMedia.maxCaptures)").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+            }
+            .frame(minHeight: 36)
+
+            HStack {
+                Spacer()
+                Button {
+                    session.capture(after: CommunityCheckCaptureSession.captureDelay)
+                } label: {
+                    if let countdown = session.countdown {
+                        Text("Capturing in \(countdown)…").monospacedDigit()
+                    } else {
+                        Label("Capture in \(CommunityCheckCaptureSession.captureDelay) s", systemImage: "timer")
+                    }
+                }
+                .disabled(!session.canCapture)
+                .help("Waits \(CommunityCheckCaptureSession.captureDelay) seconds so you can switch back to the game, then captures its window")
                 Button {
                     session.capture()
                 } label: {
@@ -230,9 +297,8 @@ private struct CapturePanelView: View {
                     }
                 }
                 .disabled(!session.canCapture)
-                .help("Capture the game's window (\(CommunityCheckCaptureSession.hotKeyDescription) works from inside the game)")
+                .help("Capture the game's window (\(CommunityCheckCaptureSession.hotKeyDescription) works from inside most games; `distiller capture` from Terminal)")
             }
-            .frame(minHeight: 36)
 
             if session.hasScreenRecording {
                 Toggle(isOn: $session.capturesAutomatically) {
