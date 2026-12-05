@@ -1,7 +1,8 @@
 // The catalogue: the game list with search and filters, and a game's page (?game=<slug>).
 import {
   coverPath, describeHardwareKey, describeRecipe, detailURL, facets, filterGames, genreName, graphicsName,
-  installLink, mediaURL, officialInstaller, openLink, rankRecipes, reportScore, safeHttpsURL, SCORE_STEPS, SLUG, sortGames,
+  installLink, mediaURL, officialInstaller, openLink, rankRecipes, recipeHeading, reportScore, safeHttpsURL, SCORE_STEPS, SLUG,
+  sortGames, targetSummary,
 } from "./catalogue-data.js";
 import { el, fetchCatalogue, picture, recipeViewer, scoreBadge } from "./site.js";
 
@@ -123,7 +124,7 @@ function installPanel(game, recipe) {
   const link = installLink(game.slug, recipe.id);
   return el("section", { class: "panel" },
     el("h2", { text: "Play it on your Mac" }),
-    el("p", { class: "muted", text: `Best rated: ${recipe.name ?? recipe.id} (${graphicsName(recipe.graphics)}).` }),
+    el("p", { class: "muted", text: `Best rated: ${recipeHeading(recipe, game.title)}.` }),
     el("div", { class: "button-row" },
       link ? el("a", { class: "button primary", href: link, text: "Install in Distiller" }) : null,
       openLink(game.slug) ? el("a", { class: "button", href: openLink(game.slug), text: "Open in Distiller" }) : null),
@@ -162,7 +163,7 @@ function gallery(shots) {
   function show(index) {
     current = index;
     main.src = shots[index].url;
-    main.alt = `Screenshot ${index + 1} from the ${shots[index].recipe.name ?? shots[index].recipe.id} recipe's test run`;
+    main.alt = `Screenshot ${index + 1} from the test run of ${recipeHeading(shots[index].recipe, "")}`;
     thumbs.forEach((thumb, i) => thumb.setAttribute("aria-pressed", String(i === index)));
   }
   mainButton.addEventListener("click", () => {
@@ -187,7 +188,8 @@ function recipeBlock(game, recipe) {
   return el("article", { class: "recipe", id: `recipe-${recipe.id}` },
     el("div", { class: "recipe-head" },
       el("div", {},
-        el("h3", { text: recipe.name && recipe.name !== game.title ? `${recipe.name} (${recipe.id})` : recipe.id }),
+        el("h3", { text: recipeHeading(recipe, game.title) }),
+        el("p", { class: "muted recipe-id", text: [recipe.id, targetSummary(recipe.target)].filter(Boolean).join(" · ") }),
         el("div", { class: "facts" },
           scoreBadge(recipe.summary, reportsSuffix(recipe.summary)),
           el("span", { class: "chip", text: graphicsName(recipe.graphics) }),
@@ -233,7 +235,7 @@ function reportsList(recipe) {
           el("td", { text: describeHardwareKey(report.hardware_key) }),
           el("td", { class: "report-score", text: reportScore(report).label }),
           el("td", { text: reportScore(report).fps === null ? "not measured" : String(reportScore(report).fps) + (reportScore(report).crashed ? ", crashed" : "") }),
-          el("td", { class: "report-notes", text: report.notes ?? "" })))))));
+          el("td", { class: "report-notes", text: [report.current === false ? "(An earlier version of this recipe.)" : null, report.notes].filter(Boolean).join(" ") })))))));
 }
 
 // MARK: Start

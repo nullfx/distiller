@@ -105,7 +105,7 @@ public final class DistillerEngine: @unchecked Sendable {
         }
         var graphics: InstalledComponent?
         if resolved.graphics != .wined3d {
-            graphics = try graphicsLayer(resolved.graphics, for: bottle)
+            graphics = try graphicsLayer(resolved.graphics, version: resolved.graphicsVersion, for: bottle)
         }
         let composed = try StackComposer.compose(wine: wine, graphics: graphics, store: components)
         return (composed, graphics)
@@ -113,7 +113,9 @@ public final class DistillerEngine: @unchecked Sendable {
 
     /// The graphics layer for `backend`: the version `bottle` stays on, if it stays on one of
     /// this layer, otherwise the active version.
-    func graphicsLayer(_ backend: GraphicsBackend, for bottle: Bottle?) throws -> InstalledComponent {
+    /// The graphics layer for a bottle: the version it stays on (the player's choice on this
+    /// Mac), else the version the recipe pins, else the active one.
+    func graphicsLayer(_ backend: GraphicsBackend, version: String? = nil, for bottle: Bottle?) throws -> InstalledComponent {
         if let kept = bottle?.stayOn?.graphics {
             let installed = components.installed()
             if let match = installed.first(where: { $0.id == kept }) {
@@ -124,6 +126,12 @@ public final class DistillerEngine: @unchecked Sendable {
                     "\(kept.replacingOccurrences(of: "@", with: " ")), which \(bottle?.name ?? "this game") stays on (choose Follow Updates in its Bottle settings to use another)"
                 )
             }
+        }
+        if let version {
+            guard let pinned = components.graphicsLayer(backend, version: version) else {
+                throw DistillerError.componentNotFound("\(backend.displayName) \(version), which the recipe pins")
+            }
+            return pinned
         }
         guard let layer = components.graphicsLayer(backend) else {
             throw DistillerError.componentNotFound(backend.displayName)

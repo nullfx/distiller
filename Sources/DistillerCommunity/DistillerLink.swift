@@ -1,4 +1,5 @@
 import Foundation
+import DistillerCore
 
 /// A `distiller://` link, as the catalogue website uses for its "Install in Distiller" and
 /// "Open in Distiller" buttons. Links only ever name a catalogue game and recipe; the app
@@ -14,8 +15,8 @@ public enum DistillerLink: Equatable, Sendable {
 
     public static let scheme = "distiller"
 
-    /// Catalogue slugs and recipe ids: lowercase letters, digits and hyphens, as the
-    /// recipes repository's schemas require.
+    /// Catalogue slugs: lowercase letters, digits and hyphens, as the recipes repository's
+    /// schemas require. Recipe IDs are configuration IDs (`ConfigurationID.isWellFormed`).
     static func isSlug(_ text: String) -> Bool {
         guard (2...64).contains(text.count), let first = text.unicodeScalars.first,
               CharacterSet.lowercaseLetters.union(.decimalDigits).contains(first) else { return false }
@@ -33,8 +34,9 @@ public enum DistillerLink: Equatable, Sendable {
         }
         switch components.host?.lowercased() {
         case "install":
+            // The recipe is one of the game's configurations: <game>-<hash>[-<variant>].
             guard path.isEmpty, let game = query("game"), let recipe = query("recipe"),
-                  Self.isSlug(game), Self.isSlug(recipe) else { return nil }
+                  Self.isSlug(game), ConfigurationID.isWellFormed(recipe), ConfigurationID.parse(recipe, slug: game) != nil else { return nil }
             self = .install(game: game, recipe: recipe)
         case "game":
             guard path.count == 1, Self.isSlug(path[0]) else { return nil }

@@ -253,7 +253,7 @@ struct SubmitRecipeView: View {
 
     private func footer(_ game: Game, states: [SubmissionStepState]) -> some View {
         let blocked = !SubmissionChecklist.isReady(states)
-            || (target?.recipeExists == true && target?.canRevise == false)
+            || target?.canSubmit == false
             || (target?.gameExists == false && !details.problems.isEmpty)
         let isUpdate = game.submission != nil && status?.state == .open
         let steps = SubmissionStep.allCases
@@ -391,13 +391,7 @@ struct SubmitRecipeView: View {
                           ? "You maintain \(model.repository.fullName), so Distiller makes a new branch there for this recipe and opens a pull request from it."
                           : "Distiller copies (forks) \(model.repository.fullName) to your account, makes a branch there for this recipe, and opens a pull request.",
                           systemImage: target.isMaintainer ? "person.badge.shield.checkmark" : "arrow.triangle.branch")
-                    if target.recipeExists {
-                        Label(target.canRevise
-                              ? "The repository already has this recipe, so this is a revision of it."
-                              : "The repository already has this recipe by someone else. Give yours a different recipe ID (Edit Recipe), or ask its authors.",
-                              systemImage: target.canRevise ? "arrow.triangle.2.circlepath" : "xmark.octagon")
-                            .foregroundStyle(target.canRevise ? Color.primary : Color.red)
-                    }
+                    PlacementLabel(target: target, title: game?.title ?? "the game")
                     if !target.gameExists {
                         Label("This is the first recipe for this game, so its catalogue entry is added too.", systemImage: "plus.square.on.square")
                     }
@@ -554,5 +548,27 @@ private struct Footnote: View {
         Text(text)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Where a recipe goes among its game's published configurations, in words.
+struct PlacementLabel: View {
+    let target: SubmissionTarget
+    let title: String
+
+    var body: some View {
+        switch target.placement {
+        case .newConfiguration:
+            Label("A new configuration for \(title), submitted as \(target.recipeID).", systemImage: "plus.circle")
+        case .newVariant(let number):
+            Label("\(title) already has this configuration (the same Wine, graphics layer and winetricks) with other settings, so yours is added beside it as variant \(number), \(target.recipeID). Neither replaces the other.",
+                  systemImage: "square.stack")
+        case .revision:
+            Label("You're one of the authors of \(target.recipeID), so this revises it.", systemImage: "arrow.triangle.2.circlepath")
+        case .alreadyPublished(let id):
+            Label("The repository already has this recipe with the same settings, as \(id). There's nothing new to submit: use Report How It Ran… to add how it ran on your Mac.",
+                  systemImage: "checkmark.seal")
+                .foregroundStyle(.orange)
+        }
     }
 }

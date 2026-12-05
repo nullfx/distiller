@@ -145,7 +145,7 @@ extension AppModel {
             session.finish(.failed(error.localizedDescription))
             errorMessage = error.localizedDescription
             return engine.library.load()
-                .filter { $0.isAuthored && $0.recipe.game.slug == draft.slug && $0.recipe.id == draft.recipeID }
+                .filter { $0.isAuthored && $0.recipe.game.slug == draft.slug && ConfigurationID.describes($0.recipe.id, draft.makeRecipe()) }
                 .max { $0.addedAt < $1.addedAt }
         }
     }
@@ -416,9 +416,7 @@ extension AppModel {
             ) { message in
                 Task { @MainActor in self.busyMessage = message }
             }
-            var updated = current
-            updated.submission = submission
-            try engine.library.upsert(updated)
+            try engine.library.upsert(current.submitted(submission))
             return true
         } catch {
             errorMessage = error.localizedDescription

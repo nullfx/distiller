@@ -293,7 +293,7 @@ struct CommunityGameView: View {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Play it on your Mac").font(.headline)
-                        Text("Best for this Mac: \(best.recipe.name ?? best.recipe.id) (\(CatalogueText.graphics(best.recipe.graphics))).")
+                        Text("Best for this Mac: \(best.recipe.heading(gameTitle: game.title)).")
                             .foregroundStyle(.secondary)
                         if let host = game.officialInstaller?.url.flatMap({ URL(string: $0)?.host }) {
                             Text("Installs from the publisher's official installer (\(host)). Distiller asks before it installs anything.")
@@ -417,8 +417,9 @@ private struct CommunityRecipeCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
-                        let name = entry.recipe.name.flatMap { $0 == game.title ? nil : $0 }
-                        Text(name.map { "\($0) (\(entry.recipe.id))" } ?? entry.recipe.id).font(.headline)
+                        Text(entry.recipe.heading(gameTitle: game.title)).font(.headline)
+                        Text([entry.recipe.id, entry.recipe.target.map(\.summary)].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         HStack(spacing: 8) {
                             ScoreBadge(summary: entry.rating.map { ReportSummary(reports: entry.recipe.summary.reports, measuredReports: entry.recipe.summary.measuredReports, rating: $0, stars: entry.recipe.summary.stars) } ?? entry.recipe.summary)
                             Text(CatalogueText.graphics(entry.recipe.graphics))
@@ -532,7 +533,8 @@ private struct CommunityRecipeCard: View {
                             }
                             Text([report.date, report.hardwareKey.map(CatalogueText.hardware),
                                   report.fpsAverage.map { "\(Int($0.rounded())) FPS" } ?? "not measured",
-                                  report.crashed == true ? "crashed" : nil]
+                                  report.crashed == true ? "crashed" : nil,
+                                  report.isCurrent ? nil : "an earlier version of this recipe"]
                                 .compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(.secondary)
                         }

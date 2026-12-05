@@ -98,7 +98,7 @@ extension DistillerEngine {
     func plan(_ resolved: ResolvedRecipe, wine: ComponentNeed?) -> ComponentPlan {
         let sources = componentSources
         var needs = [wine ?? wineNeed(resolved.runner, sources: sources)]
-        if let graphics = graphicsNeed(resolved.graphics, sources: sources) { needs.append(graphics) }
+        if let graphics = graphicsNeed(resolved.graphics, version: resolved.graphicsVersion, sources: sources) { needs.append(graphics) }
         if !resolved.winetricks.isEmpty {
             if let installed = components.winetricks() {
                 needs.append(ComponentNeed(kind: .winetricks, title: "winetricks", state: .installed(installed.manifest.displayName)))
@@ -159,14 +159,20 @@ extension DistillerEngine {
         }
     }
 
-    func graphicsNeed(_ backend: GraphicsBackend, sources: ComponentSources) -> ComponentNeed? {
+    func graphicsNeed(_ backend: GraphicsBackend, version pinned: String? = nil, sources: ComponentSources) -> ComponentNeed? {
         guard backend != .wined3d else { return nil }
-        let title = backend.displayName
-        if let installed = components.graphicsLayer(backend) {
+        let title = [backend.displayName, pinned].compactMap { $0 }.joined(separator: " ")
+        if let installed = components.graphicsLayer(backend, version: pinned) {
             return ComponentNeed(kind: .graphics, title: title, state: .installed(installed.manifest.displayName))
         }
         if backend == .d3dmetal {
             return ComponentNeed(kind: .graphics, title: title, state: .unavailable("The recipe uses D3DMetal, which Distiller can't download: import it from your own Game Porting Toolkit download from Apple (Components ▸ Import D3DMetal, or distiller components import-gptk <file>)."))
+        }
+        if let pinned {
+            guard let source = sources.graphicsSource(backend), let version = source.listedVersion(pinned) else {
+                return ComponentNeed(kind: .graphics, title: title, state: .unavailable("The recipe pins \(title), which the published sources don't list. Refresh them (distiller sources refresh), or use a recipe without the pin."))
+            }
+            return ComponentNeed(kind: .graphics, title: title, state: .download(source, version))
         }
         guard let source = sources.graphicsSource(backend), let version = EnvironmentSetup.versionToInstall(of: source) else {
             return ComponentNeed(kind: .graphics, title: title, state: .unavailable("Distiller has no version of \(title) to download. Refresh the published sources (distiller sources refresh)."))

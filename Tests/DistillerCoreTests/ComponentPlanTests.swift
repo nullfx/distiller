@@ -75,6 +75,40 @@ final class ComponentPlanTests: XCTestCase {
         XCTAssertTrue(engine.componentPlan(for: recipe(RunnerRequirement(family: "winehq", version: "11.21"))).isReady)
     }
 
+    func addLayer(_ backend: GraphicsBackend, _ id: String, _ version: String) throws {
+        let manifest = ComponentManifest(id: id, kind: .graphics, version: version, displayName: "\(id) \(version)", arch: .x86_64,
+                                         provides: backend, placement: .wineLib)
+        let directory = engine.components.directory(for: manifest)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try engine.components.writeManifest(manifest, in: directory)
+    }
+
+    func testAPinnedGraphicsVersion() throws {
+        let source = try XCTUnwrap(engine.componentSources.graphicsSource(.dxvk))
+        let older = try XCTUnwrap(source.versions.first, "The built-in DXVK source lists a version")
+        var pinned = recipe(RunnerRequirement(family: "winehq"), graphics: .dxvk)
+        pinned.stack.graphicsVersion = older.version
+        // Another version installed doesn't count: the pinned one is downloaded.
+        try addLayer(.dxvk, "dxvk-macos", "99.0")
+        guard case .download(let from, let version)? = state(engine.componentPlan(for: pinned), .graphics) else {
+            return XCTFail("The pinned version is downloaded")
+        }
+        XCTAssertEqual("\(from.tag)@\(version.version)", "dxvk-macos@\(older.version)")
+        try addLayer(.dxvk, "dxvk-macos", older.version)
+        XCTAssertEqual(state(engine.componentPlan(for: pinned), .graphics), .installed("dxvk-macos \(older.version)"))
+        XCTAssertEqual(try engine.graphicsLayer(.dxvk, version: older.version, for: nil).manifest.version, older.version)
+        XCTAssertEqual(try engine.graphicsLayer(.dxvk, for: nil).manifest.version, "99.0", "Without a pin, the newest")
+        // A version no source lists can't be had.
+        pinned.stack.graphicsVersion = "0.0.1"
+        guard case .unavailable? = state(engine.componentPlan(for: pinned), .graphics) else { return XCTFail("Unlisted pin") }
+        XCTAssertThrowsError(try engine.graphicsLayer(.dxvk, version: "0.0.1", for: nil))
+        // An override that switches layers drops the pin, which was the other layer's.
+        let resolved = RecipeResolver.resolve(pinned, for: Macs.m3Pro, overrides: LocalOverrides(graphics: .dxmt))
+        XCTAssertEqual(resolved.graphics, .dxmt)
+        XCTAssertNil(resolved.graphicsVersion)
+        XCTAssertEqual(RecipeResolver.resolve(pinned, for: Macs.m3Pro).graphicsVersion, "0.0.1")
+    }
+
     func testAnInstalledVersionWithAProblemIsntUsedForNewBottles() throws {
         try addWine("sikarugir", "11.0_1", family: "sikarugir")
         guard case .download(_, let version)? = state(engine.componentPlan(for: recipe(RunnerRequirement(family: "sikarugir"))), .wine) else {

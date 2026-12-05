@@ -535,12 +535,20 @@ struct ReportSheet: View {
     private var draft: ReportDraft {
         let versions = model.componentVersions(for: game)
         let recording = model.engine?.performanceRecords(for: game.id).first { $0.id == recordingID }
+        var revision: String?
+        if case .published(let entry) = model.reportTarget(for: game) { revision = entry.revision }
         return ReportDraft(stars: stars, crashed: crashed, recording: recording, notes: notes,
-                           wineVersion: versions.wine, graphicsVersion: versions.graphics)
+                           wineVersion: versions.wine, graphicsVersion: versions.graphics, revision: revision)
     }
+
+    private var target: ReportTarget { model.reportTarget(for: game) }
 
     var body: some View {
         Form {
+            ReportTargetSection(game: game, target: target) {
+                dismiss()
+                model.gameToSubmit = game
+            }
             Section {
                 ReportFields(game: game, stars: $stars, crashed: $crashed, recordingID: $recordingID, notes: $notes)
                 LabeledContent("Score") {
@@ -558,16 +566,24 @@ struct ReportSheet: View {
         }
         .formStyle(.grouped)
         .frame(width: 520)
-        .onAppear { recordingID = ReportFields.latestRecordingID(for: game, engine: model.engine) }
+        .onAppear {
+            recordingID = ReportFields.latestRecordingID(for: game, engine: model.engine)
+            model.loadMissingPublishedRecipes()
+        }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button(filed == nil ? "Not Now" : "Done") { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(model.isSignedInToGitHub ? "File Report" : "Open Report Form") { file() }
-                    .disabled(isFiling || filed != nil)
+                    .disabled(isFiling || filed != nil || !isPublished)
             }
         }
+    }
+
+    private var isPublished: Bool {
+        if case .published = target { return true }
+        return false
     }
 
     private func file() {
@@ -628,5 +644,42 @@ struct ShareQuestionSheet: View {
     private func finish() {
         if dontAskAgain { model.setAskToShare(false) }
         dismiss()
+    }
+}
+
+/// Which recipe a report is about: the published one the game runs, or why it can't be
+/// reported on yet (its setup isn't published as it is: share it with Submit, which can
+/// include the report).
+private struct ReportTargetSection: View {
+    @Environment(AppModel.self) private var model
+    let game: Game
+    let target: ReportTarget
+    let submit: () -> Void
+
+    var body: some View {
+        switch target {
+        case .published(let entry):
+            Section {
+                LabeledContent("Recipe") {
+                    Text(entry.heading(gameTitle: game.title)).multilineTextAlignment(.trailing)
+                }
+            } footer: {
+                Text("\(entry.id), as published. The report counts toward this recipe's score.")
+            }
+        case .notPublished:
+            Section {
+                Label("\(game.title)'s setup isn't in the community catalogue as it is now: it's new, or its settings differ from the published recipes. A report has to say which recipe it ran, so share yours with Submit Recipe…, which can include this report.",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Submit Recipe…", action: submit)
+            }
+        case .unknown:
+            Section {
+                Label(model.index == nil ? "Download the community catalogue (Community tab) to report on this game." : "Checking the community catalogue…",
+                      systemImage: "arrow.triangle.2.circlepath")
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }

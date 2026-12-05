@@ -47,14 +47,15 @@ final class SignedInstallerTests: XCTestCase {
         guard case .download(let download)? = shared.install?.dropLast().last else { return XCTFail("\(String(describing: shared.install))") }
         XCTAssertEqual(download.signer, "Example Publisher, Inc.")
         XCTAssertEqual(download.sha256, sha, "Both: the checksum while the file is unchanged, the signer after")
-        XCTAssertEqual(shared.schema, 3)
+        XCTAssertEqual(shared.schema, Recipe.sharedSchema)
         XCTAssertNoThrow(try RecipeLoader.validate(shared))
         let yaml = try RecipeLoader.encode(shared)
         XCTAssertTrue(yaml.contains("signer: Example Publisher, Inc.") && yaml.contains("updates: true"), yaml)
         XCTAssertEqual(try RecipeLoader.decode(yaml: yaml), shared)
 
         let fixed = try CommunityCheck.shareableRecipe(from: recipe(updates: false), installerSHA256: sha, launchExe: "C:\\Game.exe")
-        XCTAssertEqual(fixed.schema, 1, "Recipes that don't need schema 2 stay readable by older versions")
+        XCTAssertEqual(fixed.schema, Recipe.sharedSchema, "Every shared recipe is schema 4, with its configuration ID")
+        XCTAssertEqual(fixed.id, ConfigurationID.make(fixed))
     }
 
     // MARK: Downloading

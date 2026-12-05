@@ -321,7 +321,7 @@ struct RecipeSubmit: AsyncParsableCommand {
     @Argument(help: "The game ID, from 'distiller games'.")
     var game: String
 
-    @Option(help: "Include a report: your rating of how it was to play, 1 to 5 stars.")
+    @Option(help: "Include a report: your rating of how it was to play, 0 (unplayable) to 5 stars.")
     var stars: Int?
 
     @Flag(help: "For the report: the game crashed or had to be quit.")
@@ -362,13 +362,20 @@ struct RecipeSubmit: AsyncParsableCommand {
 
         var report: ReportDraft?
         if let stars {
-            guard (1...5).contains(stars) else { throw ValidationError("--stars is 1 to 5.") }
+            guard (0...5).contains(stars) else { throw ValidationError("--stars is 0 to 5.") }
             report = reportDraft(for: entry, engine: engine, stars: stars, crashed: crashed, notes: notes, measured: !unmeasured)
         }
         guard let recipe = CommunityCheck.recipeToSubmit(for: entry) else { throw ExitCode(1) }
         let submitter = RecipeSubmitter(repository: repository, token: token)
         let target = try await submitter.target(for: recipe)
         print(target.isMaintainer ? "You maintain \(repository.fullName): the branch goes there directly." : "Submitting through your fork of \(repository.fullName).")
+        switch target.placement {
+        case .newConfiguration: print("A new configuration: \(target.recipeID).")
+        case .newVariant(let number): print("This configuration is published with other settings: yours is variant \(number), \(target.recipeID).")
+        case .revision: print("You're one of its authors: this revises \(target.recipeID).")
+        case .alreadyPublished(let id):
+            throw ValidationError("Already published with the same settings, as \(id). Report how it ran instead: distiller community report \(game) --stars <0-5>")
+        }
         var details: GameDetails?
         if !target.gameExists {
             var game = GameDetails(from: recipe)
@@ -385,9 +392,7 @@ struct RecipeSubmit: AsyncParsableCommand {
         let submission = try await submitter.submit(
             recipe, report: report, hardware: engine.hardware, previous: entry.submission, game: details
         ) { print($0) }
-        var updated = entry
-        updated.submission = submission
-        try engine.library.upsert(updated)
+        try engine.library.upsert(entry.submitted(submission))
         print("Pull request: \(submission.url)")
     }
 }

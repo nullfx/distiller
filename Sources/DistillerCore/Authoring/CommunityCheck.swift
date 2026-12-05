@@ -76,7 +76,9 @@ public enum CommunityCheck {
         // Settings first, so runtimes and registry values are in place before the installer
         // runs; the installer last, since it may start a launcher or the game and keep running.
         shared.install = (recipe.install ?? []).filter(isKeptStep) + (try installerSteps(installer, sha256: installerSHA256, signer: installerSigner, fileName: installerFileName, title: recipe.game.title))
-        shared.schema = max(shared.schema, shared.requiredSchema)
+        // Shared recipes are schema 4, with their configuration's ID.
+        shared.schema = Recipe.sharedSchema
+        shared = ConfigurationID.assigned(shared)
         if let launchExe {
             shared.launch = LaunchSpec(exe: launchExe, args: recipe.launch?.args, workingDir: nil)
         } else {
@@ -86,9 +88,13 @@ public enum CommunityCheck {
     }
 
     /// Identifies a recipe's content, ignoring what doesn't change how it installs or runs
-    /// (notes, name, authors, where it was forked from).
+    /// (notes, name, authors, where it was forked from), its ID, which is made from the
+    /// content (`ConfigurationID`) and may gain a variant number when it's shared, and its
+    /// schema number, which shared recipes raise to 4.
     public static func fingerprint(_ recipe: Recipe) -> String {
         var stripped = recipe
+        stripped.id = ""
+        stripped.schema = 0
         stripped.notes = nil
         stripped.name = nil
         stripped.authors = nil
@@ -110,6 +116,9 @@ public enum CommunityCheck {
         guard isCurrent(game), var recipe = game.communityCheck?.recipe else { return nil }
         recipe.notes = game.recipe.notes
         recipe.name = game.recipe.name
-        return recipe
+        recipe.target = game.recipe.target
+        // A check from before configuration IDs: schema 4 and its configuration's ID.
+        recipe.schema = Recipe.sharedSchema
+        return ConfigurationID.assigned(recipe)
     }
 }

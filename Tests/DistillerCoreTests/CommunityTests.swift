@@ -11,9 +11,18 @@ final class CommunityTests: XCTestCase {
 
     func testDecodesBuilderOutput() throws {
         let index = try loadIndex()
-        XCTAssertEqual(index.schema, 3)
+        XCTAssertEqual(index.schema, 4)
         let game = try XCTUnwrap(index.games.first { $0.slug == "example-dx11-game" })
-        let recipe = try XCTUnwrap(game.recipes.first { $0.id == "d3dmetal" })
+        let recipe = try XCTUnwrap(game.recipes.first { $0.id == "example-dx11-game-84d4d597" })
+        // Schema 4: configurations, variants, revisions.
+        XCTAssertEqual(recipe.configuration, "example-dx11-game-84d4d597")
+        XCTAssertEqual(recipe.variant, 1)
+        XCTAssertEqual(recipe.revision?.count, 12)
+        XCTAssertEqual(recipe.runnerFamily, "crossover")
+        XCTAssertEqual(game.recipes.first { $0.id == "example-dx11-game-84d4d597-2" }?.variant, 2)
+        XCTAssertEqual(game.recipes.first { $0.id == "example-dx11-game-023bf796" }?.target, RecipeTarget(maxMemoryGB: 8))
+        XCTAssertNotNil(recipe.summary.ranked)
+        XCTAssertLessThan(recipe.summary.ranked ?? 100, recipe.summary.rating ?? 0, "Three reports are pulled toward 50")
         XCTAssertEqual(recipe.summary.reports, 3)
         // Schema 3: scores 0–100 and stars, not medals. Two M3 Pro reports: 97 and 90.
         XCTAssertEqual(recipe.byHardware[Macs.m3Pro.hardwareKey]?.rating, 93.5)
@@ -30,8 +39,8 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual(game.description?.hasSuffix("\n"), false)
         // Pictures, published next to the index.
         XCTAssertEqual(game.icon, "media/example-dx11-game/icon.png")
-        XCTAssertEqual(recipe.screenshots, ["media/example-dx11-game/d3dmetal/1.jpg", "media/example-dx11-game/d3dmetal/2.jpg"])
-        XCTAssertEqual(recipe.cover, "media/example-dx11-game/d3dmetal/1.jpg")
+        XCTAssertEqual(recipe.screenshots, ["media/example-dx11-game/example-dx11-game-84d4d597/1.jpg", "media/example-dx11-game/example-dx11-game-84d4d597/2.jpg"])
+        XCTAssertEqual(recipe.cover, "media/example-dx11-game/example-dx11-game-84d4d597/1.jpg")
         let repository = CommunityRepository(owner: "nullfx", name: "distiller-recipes")
         XCTAssertEqual(repository.mediaURL(game.icon)?.absoluteString, "https://nullfx.github.io/distiller-recipes/media/example-dx11-game/icon.png")
         XCTAssertNil(repository.mediaURL("recipes/x.yaml"), "Only pictures")
@@ -50,14 +59,27 @@ final class CommunityTests: XCTestCase {
         let game = try XCTUnwrap(try loadIndex().games.first { $0.slug == "example-dx11-game" })
 
         let forM1 = RecipeRanker.rank(game.recipes, for: Macs.m1Air)
-        XCTAssertEqual(forM1.first?.recipe.id, "dxmt-low-memory")
+        XCTAssertEqual(forM1.first?.recipe.id, "example-dx11-game-023bf796")
         XCTAssertEqual(forM1.first?.evidence, "1 report from Macs like yours")
 
         // d3dmetal: two reports on this exact Mac (93.5, full weight) and one on an M1 (33.2,
         // quarter weight): (93.5×2 + 33.2×0.25) / 2.25 ≈ 86.8.
         let forM3 = RecipeRanker.rank(game.recipes, for: Macs.m3Pro)
-        XCTAssertEqual(forM3.first?.recipe.id, "d3dmetal")
+        XCTAssertEqual(forM3.first?.recipe.id, "example-dx11-game-84d4d597")
         XCTAssertEqual(forM3.first?.rating ?? 0, 86.8, accuracy: 0.1)
+        // The low-memory configuration is built for 8 GB Macs: last on this 18 GB one, and says why.
+        XCTAssertEqual(forM3.last?.recipe.id, "example-dx11-game-023bf796")
+        XCTAssertEqual(forM3.last?.fitsThisMac, false)
+        XCTAssertTrue(forM3.last?.evidence.contains("built for macs with 8 GB of memory or less") == true, forM3.last?.evidence ?? "")
+
+        // Many good reports outrank one perfect one.
+        func entry(_ id: String, rating: Double, reports: Int) throws -> IndexRecipe {
+            let json = #"{"id":"\#(id)","path":"p","graphics":"dxvk","runner_family":"winehq","summary":{"reports":\#(reports),"rating":\#(rating)},"by_hardware":{"M3-Pro-18gpu-18gb-macos27":{"reports":\#(reports),"rating":\#(rating)}}}"#
+            return try JSONDecoder().decode(IndexRecipe.self, from: Data(json.utf8))
+        }
+        let ranked = RecipeRanker.rank([try entry("a-game-00000001", rating: 100, reports: 1), try entry("a-game-00000002", rating: 85, reports: 200)], for: Macs.m3Pro)
+        XCTAssertEqual(ranked.map(\.recipe.id), ["a-game-00000002", "a-game-00000001"])
+        XCTAssertEqual(ranked.last?.rating, 100, "The score shown is still its own")
     }
 
     func testOlderIndexesHaveNoScores() throws {

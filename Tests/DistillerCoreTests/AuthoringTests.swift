@@ -53,7 +53,7 @@ final class RecipeDraftTests: XCTestCase {
         let recipe = draft.makeRecipe()
         try RecipeLoader.validate(recipe)
         XCTAssertEqual(recipe.game.slug, "example-deluxe")
-        XCTAssertEqual(recipe.id, "d3dmetal")
+        XCTAssertEqual(recipe.id, ConfigurationID.make(recipe), "Its configuration's ID, not a typed one")
         XCTAssertEqual(recipe.launch?.exe, #"C:\Games\Example- Deluxe\Binaries\Win64\Example-Win64-Shipping.exe"#)
         guard case .userFolder(let folder)? = recipe.install?.first else { return XCTFail("Expected user_folder") }
         XCTAssertEqual(folder.to, #"C:\Games\Example- Deluxe"#)

@@ -4,8 +4,9 @@ import DistillerCore
 /// The shape of `index.json`, as written by `scripts/build_index.py` in distiller-recipes.
 /// Schema 2 added each game's details (from `games/<slug>.yaml`), a summary across its
 /// recipes, and `detail` (the path of `games/<slug>.json`). Schema 3 scores reports 0–100
-/// (`rating`) with the players' stars, instead of medal tiers. Older files still decode
-/// (without scores).
+/// (`rating`) with the players' stars, instead of medal tiers. Schema 4 has configurations
+/// (`ConfigurationID`): each recipe's configuration, variant, revision, stack details and
+/// target, and `ranked` in summaries. Older files still decode (without those).
 public struct CommunityIndex: Codable, Equatable, Sendable {
     public var schema: Int
     public var generatedAt: String
@@ -70,11 +71,22 @@ public struct IndexStore: Codable, Equatable, Sendable, Hashable {
 public struct IndexRecipe: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String?
-    /// Repository-relative path, such as "recipes/example-dx11-game/d3dmetal.yaml".
+    /// Repository-relative path, such as "recipes/guild-wars-2/guild-wars-2-3f9a1c07.yaml".
     public var path: String
     public var graphics: String
     public var runnerFamily: String
     public var forkedFrom: String?
+    /// The configuration this recipe is (its ID without a variant number), and its variant
+    /// (1 for the configuration itself). Schema 4.
+    public var configuration: String?
+    public var variant: Int?
+    /// The published file's revision (first 12 hex of its SHA-256); reports name the one they ran.
+    public var revision: String?
+    public var runnerSource: String?
+    public var runnerVersion: String?
+    public var graphicsVersion: String?
+    public var winetricks: [String]?
+    public var target: RecipeTarget?
     public var summary: ReportSummary
     public var byHardware: [String: ReportSummary]
     /// Up to three screenshots from the recipe's community check, cover first, relative to
@@ -83,10 +95,34 @@ public struct IndexRecipe: Codable, Equatable, Sendable, Identifiable {
     public var cover: String? { screenshots?.first }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, path, graphics, summary, screenshots
+        case id, name, path, graphics, summary, screenshots, configuration, variant, revision, winetricks, target
         case runnerFamily = "runner_family"
         case forkedFrom = "forked_from"
         case byHardware = "by_hardware"
+        case runnerSource = "runner_source"
+        case runnerVersion = "runner_version"
+        case graphicsVersion = "graphics_version"
+    }
+
+    /// "Wine Staging 11.21 + DXVK + MoltenVK 1.10.3": the stack it names.
+    public var stackLabel: String {
+        let wine = [runnerSource ?? runnerFamily, runnerVersion].compactMap { $0 }.joined(separator: " ")
+        let layer = [GraphicsBackend(rawValue: graphics)?.displayName ?? graphics, graphicsVersion].compactMap { $0 }.joined(separator: " ")
+        return "\(wine) + \(layer)"
+    }
+
+    /// A heading for lists: its stack, its variant number after the first, and its name when it
+    /// says more than the game's title.
+    public func heading(gameTitle: String) -> String {
+        var parts = [stackLabel]
+        if let variant, variant > 1 { parts.append("variant \(variant)") }
+        if let name, !name.isEmpty, name != gameTitle { parts.append(name) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Whether it's built for `hardware` (no target: any Mac).
+    public func fits(_ hardware: HardwareProfile) -> Bool {
+        target.map { $0.matches(hardware) } ?? true
     }
 }
 
@@ -97,19 +133,23 @@ public struct ReportSummary: Codable, Equatable, Sendable {
     public var reports: Int
     public var measuredReports: Int?
     public var rating: Double?
+    /// The rating pulled toward 50 by three reports' worth, for ordering (schema 4): many good
+    /// reports outrank one perfect one. The rating is what's shown.
+    public var ranked: Double?
     public var stars: Double?
     public var medianFPS: Double?
 
     enum CodingKeys: String, CodingKey {
-        case reports, rating, stars
+        case reports, rating, stars, ranked
         case measuredReports = "measured_reports"
         case medianFPS = "median_fps"
     }
 
-    public init(reports: Int, measuredReports: Int? = nil, rating: Double? = nil, stars: Double? = nil, medianFPS: Double? = nil) {
+    public init(reports: Int, measuredReports: Int? = nil, rating: Double? = nil, ranked: Double? = nil, stars: Double? = nil, medianFPS: Double? = nil) {
         self.reports = reports
         self.measuredReports = measuredReports
         self.rating = rating
+        self.ranked = ranked
         self.stars = stars
         self.medianFPS = medianFPS
     }
@@ -121,12 +161,22 @@ public struct RankedRecipe: Identifiable, Sendable {
     public var rating: Double?
     /// Plain-language basis for the score, such as "3 reports from Macs like yours".
     public var evidence: String
+    /// Whether the recipe is built for this Mac (its `target`).
+    public var fitsThisMac: Bool = true
+    /// The order: the weighted score pulled toward 50 by `RecipeRanker.priorWeight` reports.
+    public var rankScore: Double?
     public var id: String { recipe.id }
 }
 
 /// Ranks a game's recipes for one Mac. Reports from the exact hardware key count fully,
-/// reports from the same chip family count half, and all others a quarter.
+/// reports from the same chip family count half, and all others a quarter. Recipes built for
+/// this Mac (their `target`) come first; then the weighted score, pulled toward 50 as if it
+/// had `priorWeight` more full reports of 50 (like the index's `ranked`), so many good
+/// reports outrank a single perfect one.
 public enum RecipeRanker {
+    public static let prior = 50.0
+    public static let priorWeight = 3.0
+
     public static func rank(_ recipes: [IndexRecipe], for hardware: HardwareProfile) -> [RankedRecipe] {
         recipes.map { recipe in
             var weightedScore = 0.0
@@ -148,7 +198,7 @@ public enum RecipeRanker {
                 weightedScore += score * weight * Double(summary.reports)
                 totalWeight += weight * Double(summary.reports)
             }
-            let evidence: String
+            var evidence: String
             if exact > 0 {
                 evidence = "\(exact) \(exact == 1 ? "report" : "reports") from Macs like yours"
             } else if sameFamily > 0 {
@@ -158,8 +208,15 @@ public enum RecipeRanker {
             } else {
                 evidence = "No reports yet"
             }
-            return RankedRecipe(recipe: recipe, rating: totalWeight > 0 ? weightedScore / totalWeight : nil, evidence: evidence)
+            let fits = recipe.fits(hardware)
+            if !fits, let target = recipe.target { evidence += "; built for \(target.summary.prefix(1).lowercased() + target.summary.dropFirst())" }
+            let rankScore = totalWeight > 0 ? (prior * priorWeight + weightedScore) / (priorWeight + totalWeight) : nil
+            return RankedRecipe(recipe: recipe, rating: totalWeight > 0 ? weightedScore / totalWeight : nil, evidence: evidence,
+                                fitsThisMac: fits, rankScore: rankScore)
         }
-        .sorted { ($0.rating ?? -1) > ($1.rating ?? -1) }
+        .sorted { a, b in
+            if a.fitsThisMac != b.fitsThisMac { return a.fitsThisMac }
+            return (a.rankScore ?? -1) > (b.rankScore ?? -1)
+        }
     }
 }

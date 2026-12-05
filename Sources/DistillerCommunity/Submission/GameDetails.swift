@@ -94,21 +94,37 @@ struct GameFile: Encodable {
 
 /// Where and how a submission will go, worked out before anything is sent.
 public struct SubmissionTarget: Equatable, Sendable {
+    /// Where a recipe goes among its game's published configurations (`ConfigurationID`).
+    public enum Placement: Equatable, Sendable {
+        /// The first recipe of its configuration for this game.
+        case newConfiguration
+        /// The same configuration is published with other settings: this is variant n.
+        case newVariant(Int)
+        /// The user's own published variant (they're among its published authors): revised.
+        case revision
+        /// The same settings are already published under this ID: nothing to submit.
+        case alreadyPublished(String)
+    }
+
     /// The signed-in user can push to the community repository, so the branch goes there
     /// directly instead of to a fork.
     public var isMaintainer: Bool
     /// The repository already has `games/<slug>.yaml`; otherwise the submission adds it.
     public var gameExists: Bool
-    /// The repository already has this recipe, so the submission revises it.
-    public var recipeExists: Bool
-    /// Whether the user may revise it: a maintainer, or one of the recipe's authors.
-    public var canRevise: Bool
+    /// The ID the recipe is submitted as: its configuration's, with a variant number when needed.
+    public var recipeID: String
+    public var placement: Placement
 
-    public init(isMaintainer: Bool, gameExists: Bool, recipeExists: Bool, canRevise: Bool) {
+    public init(isMaintainer: Bool, gameExists: Bool, recipeID: String, placement: Placement) {
         self.isMaintainer = isMaintainer
         self.gameExists = gameExists
-        self.recipeExists = recipeExists
-        self.canRevise = canRevise
+        self.recipeID = recipeID
+        self.placement = placement
+    }
+
+    public var canSubmit: Bool {
+        if case .alreadyPublished = placement { return false }
+        return true
     }
 }
 
