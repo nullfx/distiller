@@ -112,7 +112,10 @@ public enum SubmissionChecklist {
         case .check:
             guard game.recipe.game.installer != nil else { return (.needed, "Needs the installer link first") }
             guard let check = game.communityCheck else { return (.needed, "Not run yet") }
-            guard CommunityCheck.isCurrent(game) else { return (.outOfDate, "The recipe changed since it passed") }
+            guard CommunityCheck.isCurrent(game) else {
+                let changes = CommunityCheck.changes(game)
+                return (.outOfDate, changes.isEmpty ? "The recipe changed since it passed" : "Changed since it passed: \(changes.joined(separator: ", "))")
+            }
             return (.done, "Passed \(check.checkedAt.formatted(date: .abbreviated, time: .omitted))")
 
         case .pictures:

@@ -460,7 +460,10 @@ private struct CommunityCheckSection: View {
         Section {
             if let check = game.communityCheck {
                 let current = CommunityCheck.isCurrent(game)
-                Label(current ? "Passed \(check.checkedAt.formatted(date: .abbreviated, time: .shortened))" : "Out of date: the recipe changed since it passed",
+                let changes = CommunityCheck.changes(game)
+                Label(current ? "Passed \(check.checkedAt.formatted(date: .abbreviated, time: .shortened))"
+                      : changes.isEmpty ? "Out of date: the recipe changed since it passed"
+                      : "Out of date: \(changes.joined(separator: ", ")) changed since it passed. Change \(changes.count == 1 ? "it" : "them") back, or run the check again.",
                       systemImage: current ? "checkmark.seal" : "exclamationmark.triangle")
                     .foregroundStyle(current ? .green : .orange)
                 if let exe = check.recipe.launch?.exe {

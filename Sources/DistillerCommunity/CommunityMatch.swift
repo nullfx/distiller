@@ -44,8 +44,9 @@ public enum CommunityMatch {
         guard game.isAuthored else { return .notAuthored }
         guard let index else { return .unknown }
         // What a submission would send: the community-checked recipe when it's current.
-        let candidate = CommunityCheck.fingerprint(CommunityCheck.recipeToSubmit(for: game) ?? game.recipe)
-        let inReview = game.submission?.recipeFingerprint == candidate
+        let candidateRecipe = CommunityCheck.recipeToSubmit(for: game) ?? game.recipe
+        let candidate = CommunityCheck.fingerprint(candidateRecipe)
+        let inReview = CommunityCheck.matches(game.submission?.recipeFingerprint, candidateRecipe)
 
         guard let entry = index.games.first(where: { $0.slug == game.recipe.game.slug }) else {
             return inReview ? .inReview : .newGame

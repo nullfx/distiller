@@ -89,6 +89,38 @@ final class SubmissionPlanTests: XCTestCase {
         XCTAssertTrue(stale.contains { $0.message.contains("changed since its community check") }, "\(stale)")
     }
 
+    func testACheckStaysCurrentUntilTheSetupChangesAndSaysWhatChanged() throws {
+        var game = makeGame(shareableRecipe())
+        game.communityCheck?.sourceRecipe = game.recipe
+        // Saving without a real change: empty launch options instead of none, a target.
+        game.recipe.launch?.args = []
+        game.recipe.target = RecipeTarget(maxMemoryGB: 16)
+        XCTAssertTrue(CommunityCheck.isCurrent(game))
+        XCTAssertEqual(CommunityCheck.changes(game), [])
+
+        game.recipe.launch?.args = ["-windowed"]
+        game.recipe.prefix?.windows = "win7"
+        XCTAssertFalse(CommunityCheck.isCurrent(game))
+        XCTAssertEqual(CommunityCheck.changes(game), ["launch options", "prefix windows"])
+        let context = SubmissionChecklist.Context(isNewGame: false, details: GameDetails(from: game.recipe), isSignedIn: true, includesReport: false, confirmed: true, issues: [])
+        let (status, detail) = SubmissionChecklist.state(of: .check, game: game, context: context)
+        XCTAssertEqual(status, SubmissionStepStatus.outOfDate)
+        XCTAssertEqual(detail, "Changed since it passed: launch options, prefix windows")
+
+        // Changing it back makes the check current again.
+        game.recipe.launch?.args = nil
+        game.recipe.prefix?.windows = game.communityCheck?.sourceRecipe?.prefix?.windows
+        XCTAssertTrue(CommunityCheck.isCurrent(game))
+    }
+
+    func testChecksRecordedBefore124StayCurrent() {
+        var game = makeGame(shareableRecipe())
+        game.communityCheck?.sourceFingerprint = CommunityCheck.legacyFingerprint(game.recipe)
+        XCTAssertTrue(CommunityCheck.isCurrent(game))
+        game.recipe.prefix?.windows = "win7"
+        XCTAssertFalse(CommunityCheck.isCurrent(game))
+    }
+
     func testShareableRecipeInstallsFromTheOfficialInstaller() throws {
         var recipe = shareableRecipe()
         recipe.install = (recipe.install ?? []) + [.winetricks(["vcrun2022"]), .registry(RegistryEdit(key: "HKCU\\Software\\Wine", values: ["X": .string("1")]))]

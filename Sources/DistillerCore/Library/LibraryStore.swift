@@ -296,12 +296,16 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
     public var sharedCaptures: [String]?
     /// Which captures were taken automatically while the game ran (not by the player).
     public var automaticCaptures: [String]?
+    /// The player's recipe when the check started, to say what changed when it's out of
+    /// date (`CommunityCheck.changes`). Checks before 1.2.4 don't have it.
+    public var sourceRecipe: Recipe?
 
     enum CodingKeys: String, CodingKey {
         case recipe, wine, graphics, captures
         case hasIcon = "has_icon"
         case sharedCaptures = "shared_captures"
         case automaticCaptures = "automatic_captures"
+        case sourceRecipe = "source_recipe"
         case checkedAt = "checked_at"
         case sourceFingerprint = "source_fingerprint"
         case installerSHA256 = "installer_sha256"
@@ -312,8 +316,9 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
     public init(
         checkedAt: Date, recipe: Recipe, sourceFingerprint: String, installerSHA256: String, hardwareKey: String, wine: String, graphics: String?,
         hasIcon: Bool? = nil, captures: [String]? = nil, sharedCaptures: [String]? = nil, automaticCaptures: [String]? = nil,
-        installerSigner: String? = nil
+        installerSigner: String? = nil, sourceRecipe: Recipe? = nil
     ) {
+        self.sourceRecipe = sourceRecipe
         self.automaticCaptures = automaticCaptures
         self.installerSigner = installerSigner
         self.checkedAt = checkedAt

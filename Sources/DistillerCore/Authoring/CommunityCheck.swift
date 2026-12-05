@@ -95,11 +95,29 @@ public enum CommunityCheck {
         return shared
     }
 
-    /// Identifies a recipe's content, ignoring what doesn't change how it installs or runs
-    /// (notes, name, authors, where it was forked from), its ID, which is made from the
-    /// content (`ConfigurationID`) and may gain a variant number when it's shared, and its
-    /// schema number, which shared recipes raise to 4.
+    /// Identifies a recipe's content: what changes how it installs or runs. Left out: notes,
+    /// name, authors, where it was forked from, the Macs it's built for (`target`, taken from
+    /// the current recipe at submit), its ID (made from the content, `ConfigurationID`, and
+    /// may gain a variant number when shared) and its schema number (shared recipes use 4).
+    /// Empty lists, empty settings and missing ones count as the same, so saving a recipe
+    /// without changing it doesn't make its check out of date.
     public static func fingerprint(_ recipe: Recipe) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: content(recipe), options: [.sortedKeys])) ?? Data()
+        return "v2:" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The fingerprint before empty settings and the target were left out (checks recorded
+    /// before 1.2.4), still accepted so those checks stay current.
+    static func legacyFingerprint(_ recipe: Recipe) -> String {
+        var stripped = descriptiveFieldsRemoved(recipe)
+        stripped.target = recipe.target
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = (try? encoder.encode(stripped)) ?? Data()
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func descriptiveFieldsRemoved(_ recipe: Recipe) -> Recipe {
         var stripped = recipe
         stripped.id = ""
         stripped.schema = 0
@@ -107,16 +125,92 @@ public enum CommunityCheck {
         stripped.name = nil
         stripped.authors = nil
         stripped.forkedFrom = nil
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let data = (try? encoder.encode(stripped)) ?? Data()
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        stripped.target = nil
+        return stripped
     }
 
-    /// Whether `game` has a passing check that still matches its recipe.
+    /// The recipe's content as a JSON object, without its descriptive fields and with empty
+    /// values removed: what `fingerprint` hashes and `changes` compares.
+    static func content(_ recipe: Recipe) -> [String: Any] {
+        guard let data = try? JSONEncoder().encode(descriptiveFieldsRemoved(recipe)),
+              let object = try? JSONSerialization.jsonObject(with: data) else { return [:] }
+        return (pruned(object) as? [String: Any]) ?? [:]
+    }
+
+    private static func pruned(_ value: Any) -> Any? {
+        switch value {
+        case is NSNull:
+            return nil
+        case let dictionary as [String: Any]:
+            let kept = dictionary.compactMapValues(pruned)
+            return kept.isEmpty ? nil : kept
+        case let array as [Any]:
+            let kept = array.compactMap(pruned)
+            return kept.isEmpty ? nil : kept
+        case let string as String:
+            return string.isEmpty ? nil : string
+        default:
+            return value
+        }
+    }
+
+    /// Whether a fingerprint recorded earlier (by this version or before 1.2.4) is `recipe`'s.
+    public static func matches(_ recorded: String?, _ recipe: Recipe) -> Bool {
+        guard let recorded else { return false }
+        return recorded == fingerprint(recipe) || recorded == legacyFingerprint(recipe)
+    }
+
+    /// Whether `game` has a passing check that still matches its recipe. It's kept with the
+    /// game in the library, so it stays valid (whether or not the recipe was ever submitted)
+    /// until the recipe's content changes.
     public static func isCurrent(_ game: Game) -> Bool {
         guard let check = game.communityCheck else { return false }
-        return check.sourceFingerprint == fingerprint(game.recipe)
+        return matches(check.sourceFingerprint, game.recipe)
+    }
+
+    /// What changed in the game's recipe since its check passed, in words ("launch options",
+    /// "winetricks"), for checks that recorded the recipe they started from. Empty when it's
+    /// current or unknown.
+    public static func changes(_ game: Game) -> [String] {
+        guard !isCurrent(game), let source = game.communityCheck?.sourceRecipe else { return [] }
+        let before = content(source), after = content(game.recipe)
+        var changed: [String] = []
+        for key in Set(before.keys).union(after.keys).sorted() {
+            let old = before[key], new = after[key]
+            if let old = old as? [String: Any], let new = new as? [String: Any] {
+                for inner in Set(old.keys).union(new.keys).sorted() where !same(old[inner], new[inner]) {
+                    changed.append(settingName(key, inner))
+                }
+            } else if !same(old, new) {
+                changed.append(settingName(key, nil))
+            }
+        }
+        return changed
+    }
+
+    private static func same(_ a: Any?, _ b: Any?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): return true
+        case let (a?, b?):
+            let encode = { (value: Any) in try? JSONSerialization.data(withJSONObject: [value], options: [.sortedKeys]) }
+            return encode(a) == encode(b)
+        default: return false
+        }
+    }
+
+    private static func settingName(_ key: String, _ inner: String?) -> String {
+        switch (key, inner) {
+        case ("launch", "args"): return "launch options"
+        case ("launch", "exe"): return "the program it starts"
+        case ("launch", let inner?): return "launch \(inner.replacingOccurrences(of: "_", with: " "))"
+        case ("stack", "runner"): return "the Wine build"
+        case ("stack", "graphics"), ("stack", "graphics_version"): return "the graphics layer"
+        case ("prefix", "winetricks"): return "winetricks"
+        case ("install", _): return "the install steps"
+        case ("game", _): return "the game's details"
+        case (let key, let inner?): return "\(key.replacingOccurrences(of: "_", with: " ")) \(inner.replacingOccurrences(of: "_", with: " "))"
+        case (let key, nil): return key.replacingOccurrences(of: "_", with: " ")
+        }
     }
 
     /// What to submit: the checked recipe, with the player's current notes and name.

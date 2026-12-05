@@ -335,7 +335,8 @@ extension DistillerEngine {
             captures: captures.isEmpty ? nil : captures,
             sharedCaptures: CommunityCheck.defaultSharedCaptures(captures, automatic: automaticCaptures),
             automaticCaptures: automaticCaptures.isEmpty ? nil : automaticCaptures,
-            installerSigner: signer
+            installerSigner: signer,
+            sourceRecipe: game.recipe
         )
         var updated = (try? library.game(id: game.id)) ?? game
         updated.communityCheck = check
