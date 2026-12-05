@@ -6,10 +6,10 @@ import Foundation
 struct CaptureCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "capture",
-        abstract: "Capture the game's window during a community check in the app.",
+        abstract: "Capture the game's window in the app's open capture panel.",
         discussion: """
-        Asks the Distiller app's open community check panel to capture the game's window, like \
-        its Capture button. Use it when the game keeps ⌃⌥⌘S for itself: run it from a terminal \
+        Asks the Distiller app's open capture panel (the community check's, or Play and Capture \
+        in the Submit window) to capture the game's window, like its Capture button. Use it when the game keeps ⌃⌥⌘S for itself: run it from a terminal \
         on another display or Space, or with --delay and switch back \
         to the game before it fires.
         """
@@ -56,7 +56,7 @@ struct CaptureCommand: ParsableCommand {
         }
         wait(seconds: 3) { reply.status != nil }
         guard reply.status != nil else {
-            print("No community check is open in the Distiller app. Start one (Submit to Community… ▸ Run Community Check…), then run this while the game is showing.")
+            print("No capture panel is open in the Distiller app. Open one (Submit to Community… ▸ Run Community Check…, or Play and Capture… once the check has passed), then run this while the game is showing.")
             throw ExitCode.failure
         }
         if delay > 0 { print("Capturing in \(delay) second\(delay == 1 ? "" : "s")…") }

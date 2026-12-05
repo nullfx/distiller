@@ -1,6 +1,6 @@
 import Foundation
 
-/// `distiller capture` asks the app's open community check panel to capture the game's window,
+/// `distiller capture` asks the app's open capture panel (`ScreenshotCapturer`) to capture the game's window,
 /// for games that keep ⌃⌥⌘S for themselves. The command posts `request` (distributed
 /// notifications, delivered immediately so the app gets it in the background); the panel
 /// answers with `reply`: `accepted` at once, then `captured` or `failed`. An app without an
