@@ -157,31 +157,48 @@ function gallery(shots) {
   // The setup each screenshot was captured with: they come from every recipe of the game.
   const label = el("span", { class: "setup-label", "aria-hidden": "true" });
   const mainButton = el("button", { class: "gallery-main", type: "button", "aria-label": "Show the screenshot larger" }, main, label);
+  // Previous and next over the picture's edges, as in Photos (shown on hover or focus).
+  const arrows = () => [
+    el("button", { class: "gallery-arrow previous", type: "button", "aria-label": "Previous screenshot", onclick: () => show(current - 1) }, "‹"),
+    el("button", { class: "gallery-arrow next", type: "button", "aria-label": "Next screenshot", onclick: () => show(current + 1) }, "›"),
+  ];
+  const stageArrows = shots.length > 1 ? arrows() : [];
+  const stage = el("div", { class: "gallery-stage" }, mainButton, stageArrows);
   const lightboxImage = el("img", { alt: "" });
   const lightboxLabel = el("p", { class: "lightbox-label" });
+  const lightboxArrows = shots.length > 1 ? arrows() : [];
   const lightbox = el("dialog", { class: "lightbox", "aria-label": "Screenshot" },
-    lightboxImage, lightboxLabel, el("form", { method: "dialog" }, el("button", { class: "button small", text: "Close" })));
+    el("div", { class: "gallery-stage" }, lightboxImage, lightboxArrows),
+    lightboxLabel, el("form", { method: "dialog" }, el("button", { class: "button small", text: "Close" })));
   lightbox.addEventListener("click", (event) => { if (event.target === lightbox) lightbox.close(); });
+  lightbox.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowLeft") { show(current - 1); event.preventDefault(); }
+    if (event.key === "ArrowRight") { show(current + 1); event.preventDefault(); }
+  });
   const thumbs = shots.map((shot, index) => el("button", {
     type: "button", "aria-label": `Screenshot ${index + 1}, captured with ${shot.label}`, title: shot.label, onclick: () => show(index),
   }, el("img", { src: shot.url, alt: "", loading: "lazy" })));
   function show(index) {
+    if (index < 0 || index >= shots.length) return;
     current = index;
     main.src = shots[index].url;
     main.alt = `Screenshot ${index + 1}, captured with ${shots[index].label}`;
     label.textContent = shots[index].label;
-    thumbs.forEach((thumb, i) => thumb.setAttribute("aria-pressed", String(i === index)));
-  }
-  mainButton.addEventListener("click", () => {
-    lightboxImage.src = shots[current].url;
+    lightboxImage.src = shots[index].url;
     lightboxImage.alt = main.alt;
-    lightboxLabel.textContent = `Captured with ${shots[current].label}`;
-    lightbox.showModal();
-  });
+    lightboxLabel.textContent = `Captured with ${shots[index].label}`;
+    thumbs.forEach((thumb, i) => thumb.setAttribute("aria-pressed", String(i === index)));
+    for (const [previous, next] of [stageArrows, lightboxArrows]) {
+      if (!previous) continue;
+      previous.hidden = index === 0;
+      next.hidden = index === shots.length - 1;
+    }
+  }
+  mainButton.addEventListener("click", () => lightbox.showModal());
   show(0);
   return el("section", { class: "panel" },
     el("h2", { class: "visually-hidden", text: "Screenshots" }),
-    mainButton,
+    stage,
     shots.length > 1 ? el("div", { class: "thumbs" }, thumbs) : null,
     el("p", { class: "install-help", text: "Screenshots from community checks, where a contributor installed the game from its official installer and played it, each labelled with the setup it was captured with. Pictures belong to the game's publisher." }),
     lightbox);

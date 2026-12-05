@@ -634,6 +634,7 @@ private struct InlineGallery: View {
                 .overlay(alignment: .bottomTrailing) { SetupLabel(text: current.label) }
                 .contentShape(Rectangle())
                 .onTapGesture { enlarge(selected) }
+                .pagingArrows(index: $selected, count: pictures.count)
                 .help("Show the screenshot larger")
             if pictures.count > 1 {
                 ScrollView(.horizontal) {
@@ -672,6 +673,7 @@ struct ScreenshotGallery: View {
             CommunityPicture(url: current.url) { ProgressView() }
                 .frame(width: 960, height: 540)
                 .overlay(alignment: .bottomTrailing) { SetupLabel(text: current.label) }
+                .pagingArrows(index: $selected, count: pictures.count, keyboard: true)
             if pictures.count > 1 {
                 HStack(spacing: 8) {
                     ForEach(pictures.indices, id: \.self) { index in

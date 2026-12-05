@@ -188,6 +188,7 @@ private struct ScreenshotPreview: View {
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 900, height: 506)
                 .background(Color.black)
+                .pagingArrows(index: $index, count: captures.count)
             HStack {
                 Button { index -= 1 } label: { Image(systemName: "chevron.left") }
                     .disabled(index == 0)
