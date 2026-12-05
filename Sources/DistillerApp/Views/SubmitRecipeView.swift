@@ -324,7 +324,7 @@ struct SubmitRecipeView: View {
         let shared = game.communityCheck?.sharedCaptures ?? []
         return Section {
             if pictures.captures.isEmpty {
-                Label("The community check didn't capture any screenshots. Run it again in the app and use Capture (or ⌃⌥⌘S) while the game is running, or take them with the game's own screenshot key, which the check also collects. If capturing fails, allow Distiller in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording.", systemImage: "camera.metering.unknown")
+                Label("The community check didn't capture any screenshots. They're optional, but they help players choose. To add some, run the check again and use Capture (or ⌃⌥⌘S) while the game is running, or leave Capture Automatically on, or take them with the game's own screenshot key, which the check also collects. If capturing fails, allow Distiller in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording.", systemImage: "camera.metering.unknown")
                     .foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
@@ -332,7 +332,8 @@ struct SubmitRecipeView: View {
                     ScrollView(.horizontal) {
                         HStack(spacing: 10) {
                             ForEach(pictures.captures, id: \.name) { capture in
-                                CaptureTile(url: capture.url, position: shared.firstIndex(of: capture.name))
+                                CaptureTile(url: capture.url, position: shared.firstIndex(of: capture.name),
+                                            isAutomatic: game.communityCheck?.automaticCaptures?.contains(capture.name) == true)
                                     .onTapGesture { toggle(capture.name, shared: shared, game: game) }
                                     .contextMenu {
                                         Button("Make Cover") {
@@ -351,6 +352,12 @@ struct SubmitRecipeView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if let note = existingScreenshotsNote(game, sharing: !shared.isEmpty) {
+                Label(note, systemImage: "photo.on.rectangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let url = pictures.icon, let image = NSImage(contentsOf: url) {
                 Toggle(isOn: $includeIcon) {
                     HStack(spacing: 10) {
@@ -368,8 +375,20 @@ struct SubmitRecipeView: View {
         } header: {
             Text("Pictures")
         } footer: {
-            Footnote("Shown with your recipe in the community catalogue and the Community tab. They belong to the game's publisher and are used only to identify the game. Check that nothing personal (account names, chat) is visible.")
+            Footnote("Shown on the game's page in the community catalogue and the Community tab, labelled with your recipe's setup. They belong to the game's publisher and are used only to identify the game. Check that nothing personal (account names, chat) is visible.")
         }
+    }
+
+    /// When the catalogue already shows screenshots for this game: they're shown on its page
+    /// whatever this recipe shares, labelled with the setup each was captured with.
+    private func existingScreenshotsNote(_ game: Game, sharing: Bool) -> String? {
+        guard let published = model.index?.games.first(where: { $0.slug == game.recipe.game.slug }) else { return nil }
+        let others = published.recipes.filter { $0.id != target?.recipeID }.reduce(0) { $0 + ($1.screenshots?.count ?? 0) }
+        guard others > 0 else { return nil }
+        let count = others == 1 ? "a screenshot" : "\(others) screenshots"
+        return sharing
+            ? "\(published.title)'s page already shows \(count) from other recipes. Yours are added alongside them, and each is labelled with the setup it was captured with."
+            : "\(published.title)'s page already shows \(count) from other recipes, and will show them with this recipe too, labelled with the setup each was captured with. They may not show how this recipe looks, and that's fine: sharing your own is optional."
     }
 
     private func toggle(_ name: String, shared: [String], game: Game) {
@@ -491,6 +510,7 @@ private func checkDownloadText(_ installer: PublicInstaller?) -> String {
 private struct CaptureTile: View {
     let url: URL
     let position: Int?
+    var isAutomatic = false
 
     var body: some View {
         let image = NSImage(contentsOf: url)
@@ -517,6 +537,18 @@ private struct CaptureTile: View {
                     .background(Capsule().fill(Color.accentColor))
                     .foregroundStyle(.white)
                     .padding(6)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if isAutomatic {
+                Text("Auto")
+                    .font(.caption2.weight(.medium))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(6)
+                    .help("Captured automatically while the game ran")
             }
         }
         .contentShape(Rectangle())

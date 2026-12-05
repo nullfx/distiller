@@ -21,6 +21,10 @@ public enum CommunityMedia {
     /// (the first shared one is its cover).
     public static let maxCaptures = 12
     public static let maxSharedScreenshots = 3
+    /// Captures taken automatically while the game runs (when the player leaves that on), and
+    /// how often. They're offered after the player's own, in place of none.
+    public static let maxAutomaticCaptures = 6
+    public static let automaticCaptureInterval: Duration = .seconds(45)
 
     public static let iconFile = "icon.png"
     /// The name of the check's nth capture (1-based) in the game's media folder.
@@ -55,6 +59,28 @@ public enum CommunityMedia {
             }
         }
         return nil
+    }
+
+    /// Whether a picture is nearly one flat colour (a black loading screen, a blank window):
+    /// not worth keeping as an automatic capture. Measured on a small grey copy.
+    public static func isMostlyBlank(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return true }
+        let width = 64, height = 36
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return true }
+        let values = pixels.map(Double.init)
+        let mean = values.reduce(0, +) / Double(values.count)
+        let variance = values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(values.count)
+        return variance.squareRoot() < 6
     }
 
     private static func draw(_ image: CGImage, width: Int, height: Int, opaque: Bool) -> CGImage? {

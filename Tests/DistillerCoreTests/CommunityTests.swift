@@ -9,6 +9,23 @@ final class CommunityTests: XCTestCase {
         try JSONDecoder().decode(CommunityIndex.self, from: Data(contentsOf: fixtureURL("index", "json")))
     }
 
+    func testGameGalleryShowsEveryRecipesCoverFirstAndStopsAtNine() throws {
+        let template = try XCTUnwrap(loadIndex().games.flatMap(\.recipes).first)
+        func recipe(_ id: String, _ count: Int) -> IndexRecipe {
+            var recipe = template
+            recipe.id = id
+            recipe.screenshots = count == 0 ? nil : (1...count).map { "media/g/\(id)/\($0).jpg" }
+            return recipe
+        }
+        let two = GameGallery.pictures([recipe("a", 3), recipe("b", 0), recipe("c", 2)])
+        XCTAssertEqual(two.map(\.path), ["media/g/a/1.jpg", "media/g/c/1.jpg", "media/g/a/2.jpg", "media/g/c/2.jpg", "media/g/a/3.jpg"])
+        XCTAssertEqual(two.map(\.recipe.id), ["a", "c", "a", "c", "a"])
+        let many = GameGallery.pictures((1...10).map { recipe("r\($0)", 3) })
+        XCTAssertEqual(many.count, GameGallery.maxPictures)
+        XCTAssertEqual(many.map(\.path), (1...9).map { "media/g/r\($0)/1.jpg" })
+        XCTAssertTrue(GameGallery.pictures([]).isEmpty)
+    }
+
     func testDecodesBuilderOutput() throws {
         let index = try loadIndex()
         XCTAssertEqual(index.schema, 4)

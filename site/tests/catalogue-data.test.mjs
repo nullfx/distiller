@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   CATALOGUE_BASE, chipFamily, coverPath, describeHardwareKey, describeRecipe, facets, filterGames,
   highlightYAML, installLink, mediaURL, officialInstaller, openLink, rankRecipes, recipeRawURL, recipeSourceURL, safeHttpsURL, sortGames, scoreInfo, reportScore,
-  isConfigurationOf, recipeHeading, targetSummary,
+  isConfigurationOf, recipeHeading, targetSummary, galleryPictures, MAX_GALLERY_PICTURES,
 } from "../assets/catalogue-data.js";
 
 const games = [
@@ -165,4 +165,16 @@ test("recipes rank by the ranking number and read as their stack", () => {
   assert.equal(targetSummary(null), null);
   const lines = describeRecipe({ stack: { runner: { family: "sikarugir", source: "sikarugir", version: "10.0_8" }, graphics: "d3dmetal", graphics_version: "4.0b3" }, target: { max_memory_gb: 8 } });
   assert.deepEqual(lines.slice(0, 3), [["Wine", "sikarugir 10.0_8 (sikarugir)"], ["Graphics", "D3DMetal 4.0b3"], ["Built for", "Macs with 8 GB of memory or less"]]);
+});
+
+test("a game's gallery shows every recipe's cover first and stops at nine", () => {
+  const recipe = (id, count) => ({ id, screenshots: Array.from({ length: count }, (_, n) => `media/g/${id}/${n + 1}.jpg`) });
+  const pictures = galleryPictures([recipe("a", 3), { id: "b" }, recipe("c", 2)]);
+  assert.deepEqual(pictures.map((p) => p.path), ["media/g/a/1.jpg", "media/g/c/1.jpg", "media/g/a/2.jpg", "media/g/c/2.jpg", "media/g/a/3.jpg"]);
+  assert.deepEqual(pictures.map((p) => p.recipe.id), ["a", "c", "a", "c", "a"]);
+  const many = galleryPictures(Array.from({ length: 10 }, (_, n) => recipe(`r${n + 1}`, 3)));
+  assert.equal(many.length, MAX_GALLERY_PICTURES);
+  assert.deepEqual(many.map((p) => p.path), Array.from({ length: 9 }, (_, n) => `media/g/r${n + 1}/1.jpg`));
+  assert.deepEqual(galleryPictures([]), []);
+  assert.deepEqual(galleryPictures(undefined), []);
 });

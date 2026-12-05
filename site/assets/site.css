@@ -181,7 +181,10 @@ pre code { background: none; padding: 0; }
 .description { white-space: pre-line; margin: 0; }
 .link-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .gallery-main { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; background: var(--bg-sunk); cursor: zoom-in; border: 0; padding: 0; }
+.gallery-main { position: relative; }
 .gallery-main img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
+.setup-label { position: absolute; right: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 3px 8px; border-radius: 5px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 0.75rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.lightbox-label { margin: 8px 0 0; font-size: 0.85rem; color: #f3ede7; text-align: center; }
 .thumbs { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .thumbs button { padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; }
 .thumbs button[aria-pressed="true"] { border-color: var(--copper); }

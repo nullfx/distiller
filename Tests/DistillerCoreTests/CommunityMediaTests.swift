@@ -52,6 +52,33 @@ final class CommunityMediaTests: XCTestCase {
         XCTAssertNil(CommunityMedia.screenshot(from: Self.image(width: 200, height: 150)), "Too small")
     }
 
+    func testFlatPicturesAreBlank() throws {
+        XCTAssertTrue(CommunityMedia.isMostlyBlank(Self.image(width: 640, height: 360)), "One colour")
+        let context = CGContext(
+            data: nil, width: 640, height: 360, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        for column in 0..<8 {
+            let level = CGFloat(column) / 7
+            context.setFillColor(CGColor(red: level, green: 1 - level, blue: 0.5, alpha: 1))
+            context.fill(CGRect(x: column * 80, y: 0, width: 80, height: 360))
+        }
+        let output = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        CGImageDestinationFinalize(destination)
+        XCTAssertFalse(CommunityMedia.isMostlyBlank(output as Data), "Bands of colour")
+        XCTAssertTrue(CommunityMedia.isMostlyBlank(Data("not an image".utf8)))
+    }
+
+    func testAutomaticCapturesAreSharedOnlyInPlaceOfNone() {
+        let all = (1...6).map(CommunityMedia.captureFile)
+        XCTAssertEqual(CommunityCheck.defaultSharedCaptures(all, automatic: Array(all.suffix(4))), ["capture-1.jpg", "capture-2.jpg"])
+        XCTAssertEqual(CommunityCheck.defaultSharedCaptures(all, automatic: all), ["capture-1.jpg", "capture-2.jpg", "capture-3.jpg"])
+        XCTAssertEqual(CommunityCheck.defaultSharedCaptures(all, automatic: []), ["capture-1.jpg", "capture-2.jpg", "capture-3.jpg"])
+        XCTAssertNil(CommunityCheck.defaultSharedCaptures([], automatic: []))
+    }
+
     func testChoosingCapturesToShare() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("distiller-media-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

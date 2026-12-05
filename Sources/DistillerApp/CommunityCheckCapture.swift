@@ -9,8 +9,10 @@ import DistillerCore
 /// shows whether the installer is still running and which programs are running, so the
 /// player can say which one is the game (many installers start a launcher or the game
 /// themselves) or start an installed one. Screenshots can be captured at any point, with a
-/// button or ⌃⌥⌘S from inside the game. Everything keeps running until the player answers;
-/// they choose which captures to share (up to three) when they submit.
+/// button or ⌃⌥⌘S from inside the game, and (unless the player turns it off) automatically
+/// every so often while the game runs. Everything keeps running until the player answers;
+/// they choose which captures to share (up to three) when they submit. Automatic ones are
+/// shared by default only when the player captured none.
 @MainActor
 @Observable
 final class CommunityCheckCaptureSession {
@@ -20,6 +22,13 @@ final class CommunityCheckCaptureSession {
     /// Normalised JPEGs, in the order taken.
     private(set) var captures: [Data] = []
     private(set) var thumbnails: [NSImage] = []
+    /// Normalised JPEGs captured automatically while the game ran, in the order taken.
+    private(set) var automatic: [Data] = []
+    /// Remembered between checks; on unless the player turns it off.
+    var capturesAutomatically: Bool = UserDefaults.standard.object(forKey: CommunityCheckCaptureSession.automaticKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(capturesAutomatically, forKey: Self.automaticKey) }
+    }
+    private static let automaticKey = "CommunityCheckCapturesAutomatically"
     private(set) var isCapturing = false
     private(set) var message: String?
     private(set) var flash = false
@@ -35,6 +44,7 @@ final class CommunityCheckCaptureSession {
     private var panel: NSPanel?
     private var hotKey: GlobalHotKey?
     private var refresh: Task<Void, Never>?
+    private var automaticCapture: Task<Void, Never>?
     private var continuation: CheckedContinuation<CommunityCheckOutcome, Never>?
 
     var canCapture: Bool { !isCapturing && captures.count < CommunityMedia.maxCaptures }
@@ -91,6 +101,8 @@ final class CommunityCheckCaptureSession {
     func finish(_ outcome: CommunityCheckOutcome) {
         refresh?.cancel()
         refresh = nil
+        automaticCapture?.cancel()
+        automaticCapture = nil
         hotKey = nil
         panel?.orderOut(nil)
         panel = nil
@@ -100,7 +112,26 @@ final class CommunityCheckCaptureSession {
 
     func works() {
         guard let gameProgram else { return }
-        finish(.works(program: gameProgram, screenshots: captures))
+        finish(.works(program: gameProgram, screenshots: captures, automatic: automatic))
+    }
+
+    /// Every `CommunityMedia.automaticCaptureInterval` while the game's program is running,
+    /// a quiet capture of its window, skipping blank ones (loading screens), up to
+    /// `CommunityMedia.maxAutomaticCaptures`.
+    private func captureAutomatically() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: CommunityMedia.automaticCaptureInterval)
+            guard !Task.isCancelled else { return }
+            guard capturesAutomatically, hasScreenRecording, !isCapturing,
+                  automatic.count < CommunityMedia.maxAutomaticCaptures,
+                  let program = gameProgram, running.contains(program) else { continue }
+            let raw = await GameWindowCapture.capture(programName: program.program.name)
+            let jpeg = await Task.detached { () -> Data? in
+                guard let jpeg = raw.flatMap(CommunityMedia.screenshot(from:)), !CommunityMedia.isMostlyBlank(jpeg) else { return nil }
+                return jpeg
+            }.value
+            if let jpeg, !Task.isCancelled { automatic.append(jpeg) }
+        }
     }
 
     private func show() {
@@ -141,6 +172,7 @@ final class CommunityCheckCaptureSession {
                 try? await Task.sleep(for: .seconds(3))
             }
         }
+        automaticCapture = Task { [weak self] in await self?.captureAutomatically() }
         NSApp.requestUserAttention(.informationalRequest)
     }
 }
@@ -202,6 +234,19 @@ private struct CapturePanelView: View {
             }
             .frame(minHeight: 36)
 
+            if session.hasScreenRecording {
+                Toggle(isOn: $session.capturesAutomatically) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Capture automatically").font(.caption)
+                        Text(automaticText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.checkbox)
+            }
+
             if let message = session.message {
                 Text(message).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
@@ -228,6 +273,13 @@ private struct CapturePanelView: View {
                 Color.white.opacity(0.25).allowsHitTesting(false)
             }
         }
+    }
+
+    private var automaticText: String {
+        let taken = session.automatic.count
+        let seconds = Int(CommunityMedia.automaticCaptureInterval.components.seconds)
+        let counted = taken == 0 ? "" : " \(taken) taken so far."
+        return "Every \(seconds) seconds while the game runs, up to \(CommunityMedia.maxAutomaticCaptures). They may not be the best moments, so they're shared only if you capture none yourself.\(counted)"
     }
 
     /// Which running program is the game, or start one that's installed.

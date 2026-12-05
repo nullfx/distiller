@@ -5,6 +5,14 @@ import Foundation
 /// installer instead of files on the player's Mac. `DistillerEngine.runCommunityCheck`
 /// proves that recipe works before it can be submitted.
 public enum CommunityCheck {
+    /// The captures shared unless the player picks others: the first three the player took
+    /// (or the game saved), or, only when there are none of those, the first three automatic ones.
+    public static func defaultSharedCaptures(_ captures: [String], automatic: [String]) -> [String]? {
+        let own = captures.filter { !automatic.contains($0) }
+        let shared = Array((own.isEmpty ? automatic : own).prefix(CommunityMedia.maxSharedScreenshots))
+        return shared.isEmpty ? nil : shared
+    }
+
     /// Install steps that only make sense on the player's Mac (their files and folders, and
     /// installers run from them) are replaced; settings steps are kept.
     static func isKeptStep(_ step: InstallStep) -> Bool {

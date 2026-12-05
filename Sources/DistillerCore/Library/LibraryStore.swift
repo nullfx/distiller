@@ -294,11 +294,14 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
     /// The captures the player chose to share, in order; the first is the cover. At most
     /// `CommunityMedia.maxSharedScreenshots`.
     public var sharedCaptures: [String]?
+    /// Which captures were taken automatically while the game ran (not by the player).
+    public var automaticCaptures: [String]?
 
     enum CodingKeys: String, CodingKey {
         case recipe, wine, graphics, captures
         case hasIcon = "has_icon"
         case sharedCaptures = "shared_captures"
+        case automaticCaptures = "automatic_captures"
         case checkedAt = "checked_at"
         case sourceFingerprint = "source_fingerprint"
         case installerSHA256 = "installer_sha256"
@@ -308,8 +311,10 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
 
     public init(
         checkedAt: Date, recipe: Recipe, sourceFingerprint: String, installerSHA256: String, hardwareKey: String, wine: String, graphics: String?,
-        hasIcon: Bool? = nil, captures: [String]? = nil, sharedCaptures: [String]? = nil, installerSigner: String? = nil
+        hasIcon: Bool? = nil, captures: [String]? = nil, sharedCaptures: [String]? = nil, automaticCaptures: [String]? = nil,
+        installerSigner: String? = nil
     ) {
+        self.automaticCaptures = automaticCaptures
         self.installerSigner = installerSigner
         self.checkedAt = checkedAt
         self.recipe = recipe

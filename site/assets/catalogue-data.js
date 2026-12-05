@@ -280,6 +280,23 @@ export function targetSummary(target) {
   return parts.length ? `Macs with ${parts.join(", ")}` : null;
 }
 
+/** The most screenshots a game's page shows. */
+export const MAX_GALLERY_PICTURES = 9;
+
+/** A game's screenshots, for its page: every recipe's cover in ranking order, then their
+ *  second and third screenshots, up to MAX_GALLERY_PICTURES. Each comes with the recipe it was
+ *  captured with, so the page can name its setup (the app's GameGallery does the same).
+ *  `recipes` are in ranking order. */
+export function galleryPictures(recipes, limit = MAX_GALLERY_PICTURES) {
+  const shots = (recipes ?? []).map((recipe) => (recipe.screenshots ?? []).map((path) => ({ path, recipe })));
+  const rounds = Math.max(0, ...shots.map((list) => list.length));
+  const pictures = [];
+  for (let round = 0; round < rounds; round++) {
+    for (const list of shots) if (round < list.length) pictures.push(list[round]);
+  }
+  return pictures.slice(0, limit);
+}
+
 /** The cover picture of a game: its best recipe's first screenshot. */
 export function coverPath(game) {
   for (const recipe of rankRecipes(game?.recipes)) {

@@ -220,3 +220,24 @@ public enum RecipeRanker {
         }
     }
 }
+
+/// The screenshots on a game's page. Screenshots are stored with the recipe they were captured
+/// with (`media/<slug>/<recipe-id>/<n>.jpg`), but a game's page shows them together: every
+/// recipe's cover in ranking order first, then their second and third screenshots, up to
+/// `maxPictures`. Each picture names the setup it was captured with, since it may not show how
+/// another recipe looks.
+public enum GameGallery {
+    public static let maxPictures = 9
+
+    public struct Picture: Equatable, Sendable {
+        public var path: String
+        public var recipe: IndexRecipe
+    }
+
+    /// `recipes` in the order they're ranked.
+    public static func pictures(_ recipes: [IndexRecipe], limit: Int = maxPictures) -> [Picture] {
+        let shots = recipes.map { recipe in (recipe.screenshots ?? []).map { Picture(path: $0, recipe: recipe) } }
+        let rounds = shots.map(\.count).max() ?? 0
+        return Array((0..<rounds).flatMap { round in shots.compactMap { round < $0.count ? $0[round] : nil } }.prefix(limit))
+    }
+}

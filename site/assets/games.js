@@ -1,6 +1,6 @@
 // The catalogue: the game list with search and filters, and a game's page (?game=<slug>).
 import {
-  coverPath, describeHardwareKey, describeRecipe, detailURL, facets, filterGames, genreName, graphicsName,
+  coverPath, describeHardwareKey, galleryPictures, describeRecipe, detailURL, facets, filterGames, genreName, graphicsName,
   installLink, mediaURL, officialInstaller, openLink, rankRecipes, recipeHeading, reportScore, safeHttpsURL, SCORE_STEPS, SLUG,
   sortGames, targetSummary,
 } from "./catalogue-data.js";
@@ -94,7 +94,9 @@ async function renderGame(slug) {
 
   const recipes = rankRecipes(detail.recipes ?? []);
   const best = recipes[0];
-  const screenshots = recipes.flatMap((recipe) => (recipe.screenshots ?? []).map((path) => ({ url: mediaURL(path), recipe }))).filter((shot) => shot.url);
+  const screenshots = galleryPictures(recipes)
+    .map(({ path, recipe }) => ({ url: mediaURL(path), recipe, label: recipeHeading(recipe, game.title) }))
+    .filter((shot) => shot.url);
 
   root.replaceChildren(
     el("a", { class: "back", href: "./", text: "← All games" }),
@@ -152,23 +154,28 @@ function linksPanel(game) {
 function gallery(shots) {
   let current = 0;
   const main = el("img", { alt: "", decoding: "async" });
-  const mainButton = el("button", { class: "gallery-main", type: "button", "aria-label": "Show the screenshot larger" }, main);
+  // The setup each screenshot was captured with: they come from every recipe of the game.
+  const label = el("span", { class: "setup-label", "aria-hidden": "true" });
+  const mainButton = el("button", { class: "gallery-main", type: "button", "aria-label": "Show the screenshot larger" }, main, label);
   const lightboxImage = el("img", { alt: "" });
+  const lightboxLabel = el("p", { class: "lightbox-label" });
   const lightbox = el("dialog", { class: "lightbox", "aria-label": "Screenshot" },
-    lightboxImage, el("form", { method: "dialog" }, el("button", { class: "button small", text: "Close" })));
+    lightboxImage, lightboxLabel, el("form", { method: "dialog" }, el("button", { class: "button small", text: "Close" })));
   lightbox.addEventListener("click", (event) => { if (event.target === lightbox) lightbox.close(); });
   const thumbs = shots.map((shot, index) => el("button", {
-    type: "button", "aria-label": `Screenshot ${index + 1}`, onclick: () => show(index),
+    type: "button", "aria-label": `Screenshot ${index + 1}, captured with ${shot.label}`, title: shot.label, onclick: () => show(index),
   }, el("img", { src: shot.url, alt: "", loading: "lazy" })));
   function show(index) {
     current = index;
     main.src = shots[index].url;
-    main.alt = `Screenshot ${index + 1} from the test run of ${recipeHeading(shots[index].recipe, "")}`;
+    main.alt = `Screenshot ${index + 1}, captured with ${shots[index].label}`;
+    label.textContent = shots[index].label;
     thumbs.forEach((thumb, i) => thumb.setAttribute("aria-pressed", String(i === index)));
   }
   mainButton.addEventListener("click", () => {
     lightboxImage.src = shots[current].url;
     lightboxImage.alt = main.alt;
+    lightboxLabel.textContent = `Captured with ${shots[current].label}`;
     lightbox.showModal();
   });
   show(0);
@@ -176,7 +183,7 @@ function gallery(shots) {
     el("h2", { class: "visually-hidden", text: "Screenshots" }),
     mainButton,
     shots.length > 1 ? el("div", { class: "thumbs" }, thumbs) : null,
-    el("p", { class: "install-help", text: "Screenshots from community checks, where a contributor installed the game from its official installer and played it. Pictures belong to the game's publisher." }),
+    el("p", { class: "install-help", text: "Screenshots from community checks, where a contributor installed the game from its official installer and played it, each labelled with the setup it was captured with. Pictures belong to the game's publisher." }),
     lightbox);
 }
 
