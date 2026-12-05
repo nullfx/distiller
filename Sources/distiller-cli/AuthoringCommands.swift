@@ -141,8 +141,6 @@ struct RecipeCreate: AsyncParsableCommand {
     @Option(help: "Game ID (defaults to one made from the title).")
     var slug: String?
 
-    @Option(help: "Recipe ID (defaults to the graphics layer).")
-    var id: String?
 
     @Option(help: "d3dmetal, dxmt, dxvk or wined3d (defaults to what the program suggests).")
     var graphics: GraphicsBackend?
@@ -174,7 +172,7 @@ struct RecipeCreate: AsyncParsableCommand {
             guard let program = exe ?? programs.first?.relativePath else {
                 throw ValidationError("No .exe was found in \(url.path). Pass --exe.")
             }
-            draft = RecipeDraft(source: .folder(url), title: title, slug: slug, recipeID: id, runner: runner)
+            draft = RecipeDraft(source: .folder(url), title: title, slug: slug, recipeID: nil, runner: runner)
             draft.launchProgram = program
             let inspection = GameInspector.inspect(
                 executable: url.appendingPathComponent(program), installedGraphics: engine.components.availableGraphics()
@@ -186,14 +184,13 @@ struct RecipeCreate: AsyncParsableCommand {
             supplied.folders[RecipeDraft.folderStepID] = UserFolderSource(url: url, linkInPlace: link)
         } else if let installer {
             let url = URL(fileURLWithPath: (installer as NSString).expandingTildeInPath)
-            draft = RecipeDraft(source: .installer(url), title: title, slug: slug, recipeID: id, runner: runner)
+            draft = RecipeDraft(source: .installer(url), title: title, slug: slug, recipeID: nil, runner: runner)
             supplied.files[RecipeDraft.installerStepID] = url
         } else {
-            draft = RecipeDraft(source: .manual, title: title, slug: slug, recipeID: id, runner: runner)
+            draft = RecipeDraft(source: .manual, title: title, slug: slug, recipeID: nil, runner: runner)
         }
         if let graphics {
             draft.graphics = graphics
-            if id == nil { draft.recipeID = graphics.rawValue }
         }
         if let windows { draft.windowsVersion = windows }
         for verb in (winetricks ?? "").split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) where !verb.isEmpty {
