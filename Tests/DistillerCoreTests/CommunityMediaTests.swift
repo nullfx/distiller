@@ -40,16 +40,85 @@ final class CommunityMediaTests: XCTestCase {
         XCTAssertNil(CommunityMedia.icon(from: Data("not an image".utf8)))
     }
 
-    func testScreenshotIsAnOpaqueJPEGOfAtMost1600Wide() throws {
+    func testScreenshotIsAnOpaqueJPEGOfAtMost1920Wide() throws {
         let shot = try XCTUnwrap(CommunityMedia.screenshot(from: Self.image(width: 3024, height: 1890, alpha: 0.5)))
         let info = Self.properties(shot)
         XCTAssertEqual(info.type, UTType.jpeg.identifier)
-        XCTAssertEqual(info.width, 1600)
-        XCTAssertEqual(info.height, 1000)
+        XCTAssertEqual(info.width, 1920)
+        XCTAssertEqual(info.height, 1200)
         XCTAssertFalse(info.alpha)
         XCTAssertLessThanOrEqual(shot.count, CommunityMedia.screenshotMaxBytes)
         XCTAssertEqual(Self.properties(try XCTUnwrap(CommunityMedia.screenshot(from: Self.image(width: 800, height: 600)))).width, 800)
         XCTAssertNil(CommunityMedia.screenshot(from: Self.image(width: 200, height: 150)), "Too small")
+    }
+
+    func testFlatPicturesAreBlank() throws {
+        XCTAssertTrue(CommunityMedia.isMostlyBlank(Self.image(width: 640, height: 360)), "One colour")
+        let context = CGContext(
+            data: nil, width: 640, height: 360, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        for column in 0..<8 {
+            let level = CGFloat(column) / 7
+            context.setFillColor(CGColor(red: level, green: 1 - level, blue: 0.5, alpha: 1))
+            context.fill(CGRect(x: column * 80, y: 0, width: 80, height: 360))
+        }
+        let output = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        CGImageDestinationFinalize(destination)
+        XCTAssertFalse(CommunityMedia.isMostlyBlank(output as Data), "Bands of colour")
+        XCTAssertTrue(CommunityMedia.isMostlyBlank(Data("not an image".utf8)))
+    }
+
+    func testAutomaticCapturesAreSharedOnlyInPlaceOfNone() {
+        let all = (1...6).map(CommunityMedia.captureFile)
+        XCTAssertEqual(CommunityCheck.defaultSharedCaptures(all, automatic: Array(all.suffix(4))), ["capture-1.jpg", "capture-2.jpg"])
+        XCTAssertEqual(CommunityCheck.defaultSharedCaptures(all, automatic: all), ["capture-1.jpg", "capture-2.jpg", "capture-3.jpg"])
+        XCTAssertEqual(CommunityCheck.defaultSharedCaptures(all, automatic: []), ["capture-1.jpg", "capture-2.jpg", "capture-3.jpg"])
+        XCTAssertNil(CommunityCheck.defaultSharedCaptures([], automatic: []))
+    }
+
+    func testAddingAndRemovingCapturesAfterTheCheck() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("distiller-media-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let engine = try DistillerEngine(paths: DistillerPaths(root: root, storage: StorageSettings()), hardware: Macs.m3Pro)
+        let recipe = RecipeDraft(source: .manual, title: "Real Game").makeRecipe()
+        var game = Game(id: "real-game-1", title: "Real Game", bottleID: "real-game-1", recipe: recipe, authored: true)
+        let shot = Self.image(width: 800, height: 450)
+        XCTAssertThrowsError(try engine.addCommunityCaptures([shot], to: game), "No check yet")
+
+        // The check kept two automatic captures and shares them, having none of the player's.
+        game.communityCheck = CommunityCheckResult(
+            checkedAt: Date(), recipe: recipe, sourceFingerprint: CommunityCheck.fingerprint(recipe), installerSHA256: "", hardwareKey: "",
+            wine: "wine", graphics: nil, captures: ["capture-1.jpg", "capture-2.jpg"], sharedCaptures: ["capture-1.jpg", "capture-2.jpg"],
+            automaticCaptures: ["capture-1.jpg", "capture-2.jpg"]
+        )
+        try engine.library.upsert(game)
+        let folder = engine.paths.communityMedia.appendingPathComponent(game.id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["capture-1.jpg", "capture-2.jpg"] { try Data([1]).write(to: folder.appendingPathComponent(name)) }
+
+        var updated = try engine.addCommunityCaptures([shot, Data("not an image".utf8)], automatic: [shot], to: game)
+        XCTAssertEqual(updated.communityCheck?.captures, ["capture-1.jpg", "capture-2.jpg", "capture-3.jpg", "capture-4.jpg"], "Unreadable ones are skipped")
+        XCTAssertEqual(updated.communityCheck?.automaticCaptures, ["capture-1.jpg", "capture-2.jpg", "capture-4.jpg"])
+        XCTAssertEqual(updated.communityCheck?.sharedCaptures, ["capture-3.jpg"], "The player's own capture replaces the automatic ones shared by default")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("capture-3.jpg").path))
+
+        updated = try engine.setSharedScreenshots(["capture-1.jpg", "capture-3.jpg"], for: updated)
+        updated = try engine.addCommunityCaptures([shot], to: updated)
+        XCTAssertEqual(updated.communityCheck?.sharedCaptures, ["capture-1.jpg", "capture-3.jpg"], "The player's choice stays")
+
+        updated = try engine.removeCommunityCapture("capture-3.jpg", from: updated)
+        XCTAssertEqual(updated.communityCheck?.captures, ["capture-1.jpg", "capture-2.jpg", "capture-4.jpg", "capture-5.jpg"])
+        XCTAssertEqual(updated.communityCheck?.sharedCaptures, ["capture-1.jpg"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("capture-3.jpg").path))
+        updated = try engine.addCommunityCaptures([shot], to: updated)
+        XCTAssertEqual(updated.communityCheck?.captures?.last, "capture-3.jpg", "A removed number is reused")
+
+        let full = (1...20).map { _ in shot }
+        updated = try engine.addCommunityCaptures(full, to: updated)
+        XCTAssertEqual(updated.communityCheck?.captures?.count, CommunityMedia.maxCaptures)
     }
 
     func testChoosingCapturesToShare() throws {

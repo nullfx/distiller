@@ -97,7 +97,7 @@ public enum SubmissionPlan {
                 ? "- [x] `game.installer.page` is the publisher's official download page, and the recipe installs the installer the player downloads there (checked by \(recipe.game.installer?.updates == true ? "its publisher's signature" : "its SHA-256"))."
                 : "- [x] `game.installer.url` is the publisher's official installer, and the recipe installs from it.",
             "- [x] Distiller's community check passed: it installed the game from that installer in a fresh bottle and the game reached its login or menu.",
-            "- [x] Any screenshot is the contributor's own capture of the community check, made by Distiller.",
+            "- [x] Any screenshot is the contributor's own capture, made by Distiller during the community check or while playing with this recipe.",
             "- [x] I agree to license my contribution under this repository's MIT license (pictures in `media/` stay the publisher's).",
         ]
         return lines.joined(separator: "\n")
@@ -209,25 +209,54 @@ public final class RecipeSubmitter: @unchecked Sendable {
     }
 
     /// Works out where a submission will go: whether the user maintains the repository (the
-    /// branch goes there directly) or works through a fork, whether the game and the recipe
-    /// already exist upstream, and whether the user may revise an existing recipe.
+    /// branch goes there directly) or works through a fork, whether the game exists upstream,
+    /// and where the recipe goes among the game's published configurations (`placement`).
     public func target(for recipe: Recipe) async throws -> SubmissionTarget {
         guard repository.isConfiguredForSubmissions else { throw GitHubError.notConfigured }
         let user = try await api.currentUser()
         let upstream = repository.fullName
         let isMaintainer = try await api.repository(upstream)?.canPush ?? false
         let gameExists = try await api.fileExists(upstream, path: SubmissionPlan.gamePath(recipe.game.slug), ref: repository.branch)
-        let recipeExists = try await api.fileExists(upstream, path: SubmissionPlan.recipePath(recipe), ref: repository.branch)
-        let isAuthor = recipeExists ? try await isPublishedAuthor(of: recipe, login: user.login) : false
-        return SubmissionTarget(isMaintainer: isMaintainer, gameExists: gameExists, recipeExists: recipeExists, canRevise: isMaintainer || isAuthor)
+        let placed = try await placement(for: recipe, login: user.login)
+        return SubmissionTarget(isMaintainer: isMaintainer, gameExists: gameExists, recipeID: placed.id, placement: placed.placement)
     }
 
-    /// Whether `login` is among the authors of the recipe as published in the community
-    /// repository. The player's own copy doesn't count: anyone could add themselves to it.
-    func isPublishedAuthor(of recipe: Recipe, login: String) async throws -> Bool {
-        guard let text = try await api.fileText(repository.fullName, path: SubmissionPlan.recipePath(recipe), ref: repository.branch),
-              let published = try? RecipeLoader.decode(yaml: text) else { return false }
-        return (published.authors ?? []).contains { $0.caseInsensitiveCompare(login) == .orderedSame }
+    /// Where `recipe` goes among its game's published recipes, and the ID it's submitted as.
+    /// The published recipes with its configuration (same `ConfigurationID.digest`) are its
+    /// variants: one with the same settings means it's already published; the user's own
+    /// (`recipe.id` is it, and the published file lists them as an author) is revised; else
+    /// it's the next variant, or the first of a new configuration. A published configuration
+    /// whose ID shares the first 8 hex characters but isn't this one means a collision, and the
+    /// ID uses 12. Variants never replace each other, so maintainers add variants too.
+    func placement(for recipe: Recipe, login: String) async throws -> (id: String, placement: SubmissionTarget.Placement) {
+        let slug = recipe.game.slug
+        let digest = ConfigurationID.digest(recipe)
+        let names = try await api.directoryEntries(repository.fullName, path: "recipes/\(slug)", ref: repository.branch)
+        var collision = false
+        var variants: [(id: String, recipe: Recipe, number: Int)] = []
+        for name in names where name.hasSuffix(".yaml") {
+            let id = String(name.dropLast(5))
+            guard let parsed = ConfigurationID.parse(id, slug: slug), digest.hasPrefix(parsed.hash),
+                  let text = try await api.fileText(repository.fullName, path: "recipes/\(slug)/\(name)", ref: repository.branch),
+                  let published = try? RecipeLoader.decode(yaml: text) else { continue }
+            if ConfigurationID.digest(published) == digest {
+                variants.append((id, published, parsed.variant))
+            } else if parsed.hash.count == ConfigurationID.shortLength {
+                collision = true
+            }
+        }
+        let base = ConfigurationID.make(recipe, length: collision ? ConfigurationID.longLength : ConfigurationID.shortLength)
+        variants = variants.filter { ConfigurationID.base($0.id, slug: slug) == base }
+        let settings = CommunityCheck.fingerprint(recipe)
+        if let same = variants.first(where: { CommunityCheck.fingerprint($0.recipe) == settings }) {
+            return (same.id, .alreadyPublished(same.id))
+        }
+        if let own = variants.first(where: { $0.id == recipe.id }),
+           (own.recipe.authors ?? []).contains(where: { $0.caseInsensitiveCompare(login) == .orderedSame }) {
+            return (own.id, .revision)
+        }
+        guard let highest = variants.map(\.number).max() else { return (base, .newConfiguration) }
+        return (ConfigurationID.id(base: base, variant: highest + 1), .newVariant(highest + 1))
     }
 
     /// Submits `recipe` as a pull request. Maintainers (who can push to the community
@@ -253,10 +282,26 @@ public final class RecipeSubmitter: @unchecked Sendable {
 
         progress("Checking your GitHub account")
         let user = try await api.currentUser()
-        let recipe = SubmissionPlan.prepared(recipe, login: user.login)
+        var recipe = SubmissionPlan.prepared(ConfigurationID.assigned(recipe), login: user.login)
+        recipe.schema = Recipe.sharedSchema
+        let isMaintainer = try await api.repository(upstream)?.canPush ?? false
+
+        // Its ID among the game's published configurations; an open pull request for the same
+        // configuration keeps the ID it was sent with.
+        progress("Looking at \(recipe.game.title)'s published recipes")
+        let placed: (id: String, placement: SubmissionTarget.Placement)
+        if let previous, previous.repository == upstream,
+           let previousID = previous.recipePath.split(separator: "/").last.map({ String($0.dropLast(5)) }),
+           ConfigurationID.describes(previousID, recipe),
+           let pull = try? await api.pullRequest(upstream, number: previous.pullRequest), pull.state == "open" {
+            placed = (previousID, .newConfiguration)
+        } else {
+            placed = try await placement(for: recipe, login: user.login)
+        }
+        if case .alreadyPublished(let id) = placed.placement { throw GitHubError.alreadyPublished(id: id) }
+        recipe.id = placed.id
         try RecipeLoader.validate(recipe)
         let recipePath = SubmissionPlan.recipePath(recipe)
-        let isMaintainer = try await api.repository(upstream)?.canPush ?? false
 
         var files: [String: RepositoryFile] = [recipePath: .text(try SubmissionPlan.recipeYAML(recipe))]
         if let report {
@@ -297,11 +342,7 @@ public final class RecipeSubmitter: @unchecked Sendable {
             return result
         }
 
-        let isUpdate = try await api.fileExists(upstream, path: recipePath, ref: base)
-        if isUpdate, !isMaintainer {
-            // Checked against the published recipe; `recipe` already has the login added.
-            guard try await isPublishedAuthor(of: recipe, login: user.login) else { throw GitHubError.recipeExists(path: recipePath) }
-        }
+        let isUpdate = placed.placement == .revision
 
         // Maintainers branch in the community repository itself; others in their fork.
         let target: String

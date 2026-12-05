@@ -65,7 +65,7 @@ public enum CatalogueBrowser {
             return games.sorted(by: byTitle)
         case .rating:
             return games.sorted { a, b in
-                let (ra, rb) = (rank(a.summary), rank(b.summary))
+                let (ra, rb) = (order(a.summary), order(b.summary))
                 return ra != rb ? ra > rb : byTitle(a, b)
             }
         case .updated:
@@ -76,8 +76,12 @@ public enum CatalogueBrowser {
         }
     }
 
-    /// The score (0–100); unrated below all of them.
+    /// The score (0–100); unrated below all of them. Filters use it.
     static func rank(_ summary: ReportSummary?) -> Double { summary?.rating ?? -1 }
+
+    /// The order for "Rating": the ranking number (the score pulled toward 50 until there are
+    /// enough reports), else the score; unrated last. Like `sortGames` on the website.
+    static func order(_ summary: ReportSummary?) -> Double { summary?.ranked ?? summary?.rating ?? -1 }
 }
 
 extension CatalogueText {

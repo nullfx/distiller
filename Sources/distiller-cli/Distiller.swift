@@ -21,6 +21,7 @@ struct Distiller: AsyncParsableCommand {
             GamesCommand.self,
             LaunchCommand.self,
             CommunityCommand.self,
+            CaptureCommand.self,
             GitHubCommand.self,
             StorageCommand.self,
             McpCommand.self,
@@ -623,7 +624,7 @@ struct CommunityCommand: AsyncParsableCommand {
         }
     }
 
-    struct ReportLink: ParsableCommand {
+    struct ReportLink: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "report-link",
             abstract: "Print a pre-filled GitHub link for reporting how a game ran, without signing in (not measured)."
@@ -641,13 +642,14 @@ struct CommunityCommand: AsyncParsableCommand {
         @Option(help: "Anything others should know.")
         var notes: String = ""
 
-        func run() throws {
+        func run() async throws {
             let engine = try makeEngine()
             let entry = try findGame(game, in: engine)
+            let recipe = try await publishedRecipe(for: entry, engine: engine)
             let stack = try? engine.selectStack(for: entry)
             let url = CommunityClient(paths: engine.paths).reportURL(
                 gameSlug: entry.recipe.game.slug,
-                recipeID: entry.recipe.id,
+                recipeID: recipe.id,
                 hardware: engine.hardware,
                 stars: min(max(stars, 0), 5),
                 crashed: crashed,
@@ -692,8 +694,10 @@ struct CommunityReportCommand: AsyncParsableCommand {
         guard let token = KeychainTokenStore().load() else {
             throw ValidationError("Sign in first (distiller github login), or report without measurements: distiller community report-link \(game) --stars \(stars)")
         }
-        let draft = reportDraft(for: entry, engine: engine, stars: stars, crashed: crashed, notes: notes, measured: !unmeasured)
-        let issue = try RecipeSubmitter.reportIssue(draft, gameSlug: entry.recipe.game.slug, recipeID: entry.recipe.id,
+        let recipe = try await publishedRecipe(for: entry, engine: engine)
+        var draft = reportDraft(for: entry, engine: engine, stars: stars, crashed: crashed, notes: notes, measured: !unmeasured)
+        draft.revision = recipe.revision
+        let issue = try RecipeSubmitter.reportIssue(draft, gameSlug: entry.recipe.game.slug, recipeID: recipe.id,
                                                     gameTitle: entry.title, hardware: engine.hardware)
         print(issue.title + "\n\n" + issue.body)
         if !yes {
@@ -701,8 +705,28 @@ struct CommunityReportCommand: AsyncParsableCommand {
             guard let answer = readLine()?.lowercased(), answer == "y" || answer == "yes" else { throw ValidationError("Not filed.") }
         }
         let url = try await RecipeSubmitter(repository: .default, token: token)
-            .fileReport(draft, gameSlug: entry.recipe.game.slug, recipeID: entry.recipe.id, gameTitle: entry.title, hardware: engine.hardware)
+            .fileReport(draft, gameSlug: entry.recipe.game.slug, recipeID: recipe.id, gameTitle: entry.title, hardware: engine.hardware)
         print("Filed: \(url.absoluteString)")
+    }
+}
+
+/// The published recipe a report on `game` is about. A report has to name the recipe it ran,
+/// so a game whose recipe isn't in the catalogue as it is now is submitted instead (with the report).
+func publishedRecipe(for game: Game, engine: DistillerEngine) async throws -> IndexRecipe {
+    let client = CommunityClient(paths: engine.paths)
+    let index: CommunityIndex?
+    do { index = try await client.refreshIndex() } catch { index = client.cachedIndex() }
+    var published: Recipe?
+    if let index, let entry = CommunityMatch.indexRecipe(for: game, in: index) {
+        published = try? await client.fetchRecipe(entry)
+    }
+    switch CommunityMatch.reportTarget(for: game, in: index, published: published) {
+    case .published(let recipe):
+        return recipe
+    case .notPublished:
+        throw ValidationError("\(game.title)'s recipe isn't in the community catalogue as it is now (it's new, or its settings differ). A report has to name the recipe it ran, so submit yours with the report instead: distiller recipe submit \(game.id) --stars <0-5>")
+    case .unknown:
+        throw ValidationError("Couldn't download the community catalogue to tell which recipe \(game.title) runs. Try again when you're online.")
     }
 }
 

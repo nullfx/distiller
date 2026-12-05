@@ -125,7 +125,8 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
         self.id = id
         self.title = title
         self.bottleID = bottleID
-        self.recipe = recipe
+        // Every recipe in the library carries its configuration ID (`ConfigurationID`).
+        self.recipe = ConfigurationID.assigned(recipe)
         self.overrides = overrides
         self.addedAt = addedAt
         self.lastPlayedAt = lastPlayedAt
@@ -208,6 +209,9 @@ public final class LibraryStore: @unchecked Sendable {
     public func upsert(_ game: Game) throws {
         lock.lock()
         defer { lock.unlock() }
+        // A recipe whose setup changed gets its new configuration's ID (`ConfigurationID`).
+        var game = game
+        game.recipe = ConfigurationID.assigned(game.recipe)
         var games = unlockedLoad()
         if let index = games.firstIndex(where: { $0.id == game.id }) {
             games[index] = game
@@ -290,11 +294,18 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
     /// The captures the player chose to share, in order; the first is the cover. At most
     /// `CommunityMedia.maxSharedScreenshots`.
     public var sharedCaptures: [String]?
+    /// Which captures were taken automatically while the game ran (not by the player).
+    public var automaticCaptures: [String]?
+    /// The player's recipe when the check started, to say what changed when it's out of
+    /// date (`CommunityCheck.changes`). Checks before 1.2.4 don't have it.
+    public var sourceRecipe: Recipe?
 
     enum CodingKeys: String, CodingKey {
         case recipe, wine, graphics, captures
         case hasIcon = "has_icon"
         case sharedCaptures = "shared_captures"
+        case automaticCaptures = "automatic_captures"
+        case sourceRecipe = "source_recipe"
         case checkedAt = "checked_at"
         case sourceFingerprint = "source_fingerprint"
         case installerSHA256 = "installer_sha256"
@@ -304,8 +315,11 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
 
     public init(
         checkedAt: Date, recipe: Recipe, sourceFingerprint: String, installerSHA256: String, hardwareKey: String, wine: String, graphics: String?,
-        hasIcon: Bool? = nil, captures: [String]? = nil, sharedCaptures: [String]? = nil, installerSigner: String? = nil
+        hasIcon: Bool? = nil, captures: [String]? = nil, sharedCaptures: [String]? = nil, automaticCaptures: [String]? = nil,
+        installerSigner: String? = nil, sourceRecipe: Recipe? = nil
     ) {
+        self.sourceRecipe = sourceRecipe
+        self.automaticCaptures = automaticCaptures
         self.installerSigner = installerSigner
         self.checkedAt = checkedAt
         self.recipe = recipe
@@ -327,5 +341,28 @@ extension Game {
 
     public var shareKind: ShareKind {
         isAuthored && submission == nil ? .submitRecipe : .report
+    }
+}
+
+extension RecipeSubmission {
+    /// The ID the recipe was submitted as (its file name): its configuration's, with a variant
+    /// number when the community repository already had the configuration.
+    public var recipeID: String? {
+        guard recipePath.hasSuffix(".yaml"), let name = recipePath.split(separator: "/").last else { return nil }
+        return String(name.dropLast(5))
+    }
+}
+
+extension Game {
+    /// The game after a submission: it records it, and its recipe takes the ID it was
+    /// submitted as (a variant number, when the configuration was already published), so the
+    /// library matches it with the catalogue.
+    public func submitted(_ submission: RecipeSubmission) -> Game {
+        var game = self
+        game.submission = submission
+        if let id = submission.recipeID, ConfigurationID.describes(id, game.recipe) {
+            game.recipe.id = id
+        }
+        return game
     }
 }

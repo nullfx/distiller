@@ -10,7 +10,7 @@ public enum GitHubError: Error, Equatable, LocalizedError {
     case signInExpired
     case signInDenied
     case signIn(String)
-    case recipeExists(path: String)
+    case alreadyPublished(id: String)
     case gameDetailsNeeded(slug: String)
     case forkNotReady(String)
     case invalidResponse(String)
@@ -31,8 +31,8 @@ public enum GitHubError: Error, Equatable, LocalizedError {
             return "The sign-in was cancelled on GitHub."
         case .signIn(let detail):
             return "GitHub sign-in failed: \(detail)"
-        case .recipeExists(let path):
-            return "The community repository already has \(path), and only its authors or a maintainer can revise it. Give your recipe a different ID (it can say forked_from that recipe)."
+        case .alreadyPublished(let id):
+            return "The community repository already has this recipe with the same settings, as \(id). There's nothing new to submit: report how it ran on it instead."
         case .gameDetailsNeeded(let slug):
             return "The community repository doesn't have \(slug) yet. Fill in the game's details (at least a short description) so its catalogue page can be made."
         case .forkNotReady(let name):

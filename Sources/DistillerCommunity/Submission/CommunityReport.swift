@@ -3,7 +3,7 @@ import Yams
 import DistillerCore
 
 /// A report of how a recipe ran on this Mac, in the format of the recipes repository's
-/// `schema/report.schema.json` (schema 2): the player's rating (0–5 stars), whether the game
+/// `schema/report.schema.json` (schema 3): the player's rating (0–5 stars), whether the game
 /// crashed, and, when they recorded the session (`PerformanceRecord`), its measured frame
 /// rates. Sent as an issue (`RecipeSubmitter.fileReport`) or with a recipe's pull request.
 public struct ReportDraft: Equatable, Sendable {
@@ -15,15 +15,19 @@ public struct ReportDraft: Equatable, Sendable {
     public var notes: String
     public var wineVersion: String?
     public var graphicsVersion: String?
+    /// The published recipe's revision the report is about (`IndexRecipe.revision`); nil when
+    /// it comes with the recipe itself, in the same pull request.
+    public var revision: String?
 
     public init(stars: Int, crashed: Bool = false, recording: PerformanceRecord? = nil, notes: String = "",
-                wineVersion: String? = nil, graphicsVersion: String? = nil) {
+                wineVersion: String? = nil, graphicsVersion: String? = nil, revision: String? = nil) {
         self.stars = stars
         self.crashed = crashed
         self.recording = recording
         self.notes = notes
         self.wineVersion = wineVersion
         self.graphicsVersion = graphicsVersion
+        self.revision = revision
     }
 
     public static let minimumMeasuredSeconds = 120.0
@@ -120,12 +124,14 @@ extension SubmissionPlan {
         hardwareFields += [("memory_gb", .int(hardware.memoryGB)), ("macos", .string(hardware.macOS)), ("rosetta", .bool(hardware.rosetta))]
 
         var object: [(String, ReportYAML)] = [
-            ("schema", .int(2)), ("game", .string(gameSlug)), ("recipe", .string(recipeID)),
+            ("schema", .int(3)), ("game", .string(gameSlug)), ("recipe", .string(recipeID)),
             ("stars", .int(min(max(report.stars, 0), 5))), ("crashed", .bool(report.crashed)), ("hardware", .map(hardwareFields)),
         ]
+        if let revision = report.revision { object.insert(("revision", .string(revision)), at: 3) }
+        // A recording says what it actually ran with; the game's current setup may differ.
         var components: [(String, ReportYAML)] = []
-        if let wine = report.wineVersion ?? report.recording?.wine { components.append(("wine", .string(String(wine.prefix(80))))) }
-        if let graphics = report.graphicsVersion ?? report.recording?.graphics { components.append(("graphics", .string(String(graphics.prefix(80))))) }
+        if let wine = report.recording?.wine ?? report.wineVersion { components.append(("wine", .string(String(wine.prefix(80))))) }
+        if let graphics = report.recording?.graphics ?? report.graphicsVersion { components.append(("graphics", .string(String(graphics.prefix(80))))) }
         if !components.isEmpty { object.append(("components", .map(components))) }
 
         if let record = report.recording {

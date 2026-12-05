@@ -91,7 +91,7 @@ final class PageDownloadTests: XCTestCase {
         XCTAssertTrue(download.prompt.contains(source.game.title), download.prompt)
         XCTAssertEqual(run.path, download.to)
         XCTAssertEqual(run.args, ["/S"])
-        XCTAssertEqual(shared.schema, 2)
+        XCTAssertEqual(shared.schema, Recipe.sharedSchema, "Shared recipes are schema 4")
         XCTAssertNoThrow(try RecipeLoader.validate(shared))
 
         let signed = try CommunityCheck.shareableRecipe(from: recipe(installer: PublicInstaller(url: nil, page: page, updates: true)),
@@ -99,7 +99,7 @@ final class PageDownloadTests: XCTestCase {
         guard case .userDownload(let bySignature)? = signed.install?.dropLast().last else { return XCTFail() }
         XCTAssertEqual(bySignature.signer, "Example Publisher, Inc.")
         XCTAssertEqual(bySignature.sha256, sha, "Both: either may pass")
-        XCTAssertEqual(signed.schema, 3)
+        XCTAssertEqual(signed.schema, Recipe.sharedSchema)
     }
 
     func testPageOnlyMSIInstallersRunThroughMsiexec() throws {

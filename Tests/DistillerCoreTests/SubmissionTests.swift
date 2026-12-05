@@ -33,14 +33,16 @@ final class SubmissionPlanTests: XCTestCase {
 
     func testPathsAndBranch() {
         let recipe = shareableRecipe()
-        XCTAssertEqual(SubmissionPlan.recipePath(recipe), "recipes/real-game/d3dmetal.yaml")
+        let id = recipe.id
+        XCTAssertTrue(ConfigurationID.describes(id, recipe))
+        XCTAssertEqual(SubmissionPlan.recipePath(recipe), "recipes/real-game/\(id).yaml")
         let date = ISO8601DateFormatter().date(from: "2026-11-06T12:00:00Z")!
         let report = SubmissionPlan.reportPath(recipe, login: "Player_One", date: date)
-        XCTAssertEqual(report, "reports/real-game/d3dmetal/player-one-20261106.yaml")
+        XCTAssertEqual(report, "reports/real-game/\(id)/player-one-20261106.yaml")
         let stem = URL(fileURLWithPath: report).deletingPathExtension().lastPathComponent
         XCTAssertTrue(RecipePolicy.isValidSlug(stem))
-        XCTAssertEqual(SubmissionPlan.branchName(recipe), "recipe/real-game/d3dmetal")
-        XCTAssertEqual(SubmissionPlan.branchName(recipe, attempt: 3), "recipe/real-game/d3dmetal-3")
+        XCTAssertEqual(SubmissionPlan.branchName(recipe), "recipe/real-game/\(id)")
+        XCTAssertEqual(SubmissionPlan.branchName(recipe, attempt: 3), "recipe/real-game/\(id)-3")
     }
 
     func testAddsLoginToAuthorsOnce() {
@@ -85,6 +87,38 @@ final class SubmissionPlanTests: XCTestCase {
         XCTAssertNil(CommunityCheck.recipeToSubmit(for: game))
         let stale = SubmissionPlan.issues(for: game, recipe: game.recipe, repository: repository)
         XCTAssertTrue(stale.contains { $0.message.contains("changed since its community check") }, "\(stale)")
+    }
+
+    func testACheckStaysCurrentUntilTheSetupChangesAndSaysWhatChanged() throws {
+        var game = makeGame(shareableRecipe())
+        game.communityCheck?.sourceRecipe = game.recipe
+        // Saving without a real change: empty launch options instead of none, a target.
+        game.recipe.launch?.args = []
+        game.recipe.target = RecipeTarget(maxMemoryGB: 16)
+        XCTAssertTrue(CommunityCheck.isCurrent(game))
+        XCTAssertEqual(CommunityCheck.changes(game), [])
+
+        game.recipe.launch?.args = ["-windowed"]
+        game.recipe.prefix?.windows = "win7"
+        XCTAssertFalse(CommunityCheck.isCurrent(game))
+        XCTAssertEqual(CommunityCheck.changes(game), ["launch options", "prefix windows"])
+        let context = SubmissionChecklist.Context(isNewGame: false, details: GameDetails(from: game.recipe), isSignedIn: true, includesReport: false, confirmed: true, issues: [])
+        let (status, detail) = SubmissionChecklist.state(of: .check, game: game, context: context)
+        XCTAssertEqual(status, SubmissionStepStatus.outOfDate)
+        XCTAssertEqual(detail, "Changed since it passed: launch options, prefix windows")
+
+        // Changing it back makes the check current again.
+        game.recipe.launch?.args = nil
+        game.recipe.prefix?.windows = game.communityCheck?.sourceRecipe?.prefix?.windows
+        XCTAssertTrue(CommunityCheck.isCurrent(game))
+    }
+
+    func testChecksRecordedBefore124StayCurrent() {
+        var game = makeGame(shareableRecipe())
+        game.communityCheck?.sourceFingerprint = CommunityCheck.legacyFingerprint(game.recipe)
+        XCTAssertTrue(CommunityCheck.isCurrent(game))
+        game.recipe.prefix?.windows = "win7"
+        XCTAssertFalse(CommunityCheck.isCurrent(game))
     }
 
     func testShareableRecipeInstallsFromTheOfficialInstaller() throws {
@@ -133,14 +167,14 @@ final class SubmissionPlanTests: XCTestCase {
         let yaml = try SubmissionPlan.reportYAML(draft, recipe: shareableRecipe(), hardware: Macs.m3Pro,
                                                  date: ISO8601DateFormatter().date(from: "2026-11-06T12:00:00Z")!)
         XCTAssertTrue(yaml.contains("macos: '27.1'") || yaml.contains("macos: \"27.1\""), yaml)
-        XCTAssertTrue(yaml.contains("schema: 2"), yaml)
+        XCTAssertTrue(yaml.contains("schema: 3"), yaml)
         XCTAssertTrue(yaml.contains("stars: 5"), yaml)
         XCTAssertTrue(yaml.contains("crashed: false"), yaml)
         XCTAssertTrue(yaml.contains("fps_avg: 60\n"), "Whole numbers as integers: \(yaml)")
         XCTAssertTrue(yaml.contains("window: 2560x1600"), yaml)
         XCTAssertTrue(yaml.contains("wine: wine-staging@11.17"), yaml)
         XCTAssertFalse(yaml.contains("\ntier:"), "No medals")
-        XCTAssertTrue(yaml.hasPrefix("schema: 2\n"), "In the schema's order")
+        XCTAssertTrue(yaml.hasPrefix("schema: 3\n"), "In the schema's order")
         XCTAssertTrue(yaml.contains("date: '2026-11-06'"), "A date stays text: \(yaml)")
         XCTAssertTrue(yaml.contains("frame_ms_p50: 16.67\n"), yaml)
         XCTAssertTrue(ReportYAML.readsAsText("wine-staging@11.17"))
@@ -180,13 +214,29 @@ final class SubmissionPlanTests: XCTestCase {
         XCTAssertTrue(yaml.contains("stars: 0\n"), yaml)
     }
 
+    func testReportNamesWhatTheRecordingRanAndTheRevision() throws {
+        // The game now uses another setup than the recording ran with: the recording wins.
+        let draft = ReportDraft(stars: 5, recording: recording(fps: 60, seconds: 300), wineVersion: "sikarugir@10.0_8",
+                                graphicsVersion: "d3dmetal@4.0b3", revision: "0123456789ab")
+        let yaml = try SubmissionPlan.reportYAML(draft, recipe: shareableRecipe(), hardware: Macs.m3Pro, date: Date())
+        XCTAssertTrue(yaml.contains("wine: wine-staging@11.17") && yaml.contains("graphics: dxvk-macos@1.10.3"), yaml)
+        XCTAssertFalse(yaml.contains("sikarugir"), yaml)
+        XCTAssertTrue(yaml.contains("revision: 0123456789ab"), yaml)
+        let lines = yaml.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.firstIndex { $0.hasPrefix("revision:") }, 3, "After schema, game and recipe")
+        // Without a recording, the game's own setup.
+        let unmeasured = try SubmissionPlan.reportYAML(ReportDraft(stars: 3, wineVersion: "sikarugir@10.0_8"), recipe: shareableRecipe(), hardware: Macs.m3Pro, date: Date())
+        XCTAssertTrue(unmeasured.contains("wine: sikarugir@10.0_8"), unmeasured)
+        XCTAssertFalse(unmeasured.contains("revision:"))
+    }
+
     func testReportIssueCarriesTheReport() throws {
         let issue = try RecipeSubmitter.reportIssue(ReportDraft(stars: 4, crashed: true, recording: recording(fps: 45, seconds: 600)),
-                                                    gameSlug: "real-game", recipeID: "d3dmetal", gameTitle: "Real Game", hardware: Macs.m3Pro)
-        XCTAssertEqual(issue.title, "Report: real-game/d3dmetal on \(Macs.m3Pro.hardwareKey)")
+                                                    gameSlug: "real-game", recipeID: "real-game-0123abcd", gameTitle: "Real Game", hardware: Macs.m3Pro)
+        XCTAssertEqual(issue.title, "Report: real-game/real-game-0123abcd on \(Macs.m3Pro.hardwareKey)")
         XCTAssertTrue(issue.body.contains("4 of 5 stars, crashed"), issue.body)
         XCTAssertTrue(issue.body.contains("Measured for 10 min: 45 FPS average"), issue.body)
-        XCTAssertTrue(issue.body.contains("```yaml\nschema: 2"), "The block the repository's workflow reads")
+        XCTAssertTrue(issue.body.contains("```yaml\nschema: 3"), "The block the repository's workflow reads")
     }
 
     func testPullRequestBodyMentionsReport() {
@@ -198,7 +248,7 @@ final class SubmissionPlanTests: XCTestCase {
         XCTAssertFalse(body.contains("Nothing here downloads the game"), "Shared recipes install from the official installer")
         XCTAssertFalse(body.contains("from the community check:"))
         let withPictures = SubmissionPlan.pullRequestBody(shareableRecipe(), hardware: Macs.m1Air, report: nil, media: SubmissionMedia(screenshots: [Data([1]), Data([2])]))
-        XCTAssertTrue(withPictures.contains("2 screenshots from the community check: `media/real-game/d3dmetal/1.jpg`, `media/real-game/d3dmetal/2.jpg`"))
+        XCTAssertTrue(withPictures.contains("2 screenshots from the community check: `media/real-game/\(shareableRecipe().id)/1.jpg`, `media/real-game/\(shareableRecipe().id)/2.jpg`"))
     }
 
     func testPlaceholderRepositoryIsNotConfigured() {

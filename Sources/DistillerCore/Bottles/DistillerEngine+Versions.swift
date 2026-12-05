@@ -48,7 +48,7 @@ extension DistillerEngine {
                 .sorted { VersionNumber($0.manifest.version) > VersionNumber($1.manifest.version) }
             let kept = bottle.stayOn?.graphics.flatMap { id in options.contains { $0.id == id } ? id : nil }
             graphics = GameVersions.Choice(
-                kind: .graphics, current: try? graphicsLayer(resolved.graphics, for: bottle), stayOn: kept,
+                kind: .graphics, current: try? graphicsLayer(resolved.graphics, version: resolved.graphicsVersion, for: bottle), stayOn: kept,
                 options: options, active: components.graphicsLayer(resolved.graphics)
             )
         }

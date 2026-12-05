@@ -138,6 +138,64 @@ extension DistillerEngine {
         return (game.communityCheck?.sharedCaptures ?? []).compactMap { name in captures.first { $0.name == name }?.url }
     }
 
+    /// Adds screenshots taken while playing the game with its checked recipe (the Submit
+    /// window's Capture Screenshots) to its community check's captures, after the earlier
+    /// ones, up to `CommunityMedia.maxCaptures` in all. When nothing is chosen to share yet, or
+    /// only automatic captures are, the default choice is made again.
+    @discardableResult
+    public func addCommunityCaptures(_ screenshots: [Data], automatic: [Data] = [], to game: Game) throws -> Game {
+        var updated = (try? library.game(id: game.id)) ?? game
+        guard CommunityCheck.isCurrent(updated), var check = updated.communityCheck else {
+            throw DistillerError.setupFailed("Run the community check for \(game.title) first. Screenshots are shared with it.")
+        }
+        let folder = communityMediaFolder(for: updated)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var captures = check.captures ?? []
+        var automaticCaptures = check.automaticCaptures ?? []
+        var number = 1
+        for (data, isAutomatic) in screenshots.map({ ($0, false) }) + automatic.map({ ($0, true) }) {
+            guard captures.count < CommunityMedia.maxCaptures else { break }
+            guard let jpeg = CommunityMedia.screenshot(from: data) else { continue }
+            while captures.contains(CommunityMedia.captureFile(number))
+                    || FileManager.default.fileExists(atPath: folder.appendingPathComponent(CommunityMedia.captureFile(number)).path) {
+                number += 1
+            }
+            let name = CommunityMedia.captureFile(number)
+            try jpeg.write(to: folder.appendingPathComponent(name), options: .atomic)
+            captures.append(name)
+            if isAutomatic { automaticCaptures.append(name) }
+        }
+        check.captures = captures.isEmpty ? nil : captures
+        check.automaticCaptures = automaticCaptures.isEmpty ? nil : automaticCaptures
+        let shared = check.sharedCaptures ?? []
+        if shared.allSatisfy(automaticCaptures.contains) {
+            check.sharedCaptures = CommunityCheck.defaultSharedCaptures(captures, automatic: automaticCaptures)
+        }
+        updated.communityCheck = check
+        try library.upsert(updated)
+        return updated
+    }
+
+    /// Removes one of the community check's captures (its file too).
+    @discardableResult
+    public func removeCommunityCapture(_ name: String, from game: Game) throws -> Game {
+        var updated = (try? library.game(id: game.id)) ?? game
+        guard var check = updated.communityCheck, check.captures?.contains(name) == true else { return updated }
+        if !name.contains("/"), !name.hasPrefix(".") {
+            try? FileManager.default.removeItem(at: communityMediaFolder(for: updated).appendingPathComponent(name))
+        }
+        func without(_ list: [String]?) -> [String]? {
+            let kept = (list ?? []).filter { $0 != name }
+            return kept.isEmpty ? nil : kept
+        }
+        check.captures = without(check.captures)
+        check.sharedCaptures = without(check.sharedCaptures)
+        check.automaticCaptures = without(check.automaticCaptures)
+        updated.communityCheck = check
+        try library.upsert(updated)
+        return updated
+    }
+
     /// Chooses which captures to share and in what order (the first is the cover). Unknown
     /// names are dropped and at most `CommunityMedia.maxSharedScreenshots` are kept.
     @discardableResult

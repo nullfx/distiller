@@ -173,6 +173,13 @@ public final class GitHubAPI: @unchecked Sendable {
         return item != nil
     }
 
+    /// The names of the files in a folder at `ref` (empty when the folder doesn't exist).
+    public func directoryEntries(_ fullName: String, path: String, ref: String) async throws -> [String] {
+        struct Entry: Decodable { var name: String; var type: String }
+        let entries: [Entry]? = try await optional("GET", "/repos/\(fullName)/contents/\(Self.escapePath(path))?ref=\(Self.escapePath(ref))")
+        return (entries ?? []).filter { $0.type == "file" }.map(\.name)
+    }
+
     /// A text file's contents at `ref`, or nil when it doesn't exist.
     public func fileText(_ fullName: String, path: String, ref: String) async throws -> String? {
         struct Contents: Decodable { var content: String?; var encoding: String? }

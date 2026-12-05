@@ -13,6 +13,8 @@ final class FakeGitHub: URLProtocol {
         var upstreamFiles: Set<String> = []
         /// Authors of the published recipe, served as its file contents.
         var publishedAuthors: [String] = []
+        /// Published recipes by path, served instead of the default one.
+        var publishedRecipes: [String: Recipe] = [:]
         var refs: [String: [String: String]] = ["nullfx/distiller-recipes": ["main": "base-sha"]]
         var openPullRequests: Set<Int> = []
         /// Recorded writes: "METHOD /path".
@@ -108,11 +110,19 @@ final class FakeGitHub: URLProtocol {
             return (200, "{}")
         case ("GET", "contents"):
             let file = rest.dropFirst().joined(separator: "/")
-            guard repo == upstream, state.upstreamFiles.contains(file) else { return (404, "{}") }
+            guard repo == upstream else { return (404, "{}") }
+            // A folder: the files in it.
+            let folder = file + "/"
+            let children = state.upstreamFiles.filter { $0.hasPrefix(folder) && !$0.dropFirst(folder.count).contains("/") }
+            if !children.isEmpty, !state.upstreamFiles.contains(file) {
+                let entries = children.sorted().map { #"{"name":"\#($0.dropFirst(folder.count))","type":"file"}"# }
+                return (200, "[" + entries.joined(separator: ",") + "]")
+            }
+            guard state.upstreamFiles.contains(file) else { return (404, "{}") }
             if file.hasPrefix("recipes/") {
-                var draft = RecipeDraft(source: .manual, title: "Real Game", slug: "real-game", recipeID: "dxvk")
-                draft.authors = state.publishedAuthors
-                let yaml = (try? RecipeLoader.encode(draft.makeRecipe())) ?? ""
+                var recipe = state.publishedRecipes[file] ?? RecipeSubmitterTests.baseRecipe()
+                if state.publishedRecipes[file] == nil { recipe.authors = state.publishedAuthors }
+                let yaml = (try? RecipeLoader.encode(recipe)) ?? ""
                 return (200, #"{"encoding":"base64","content":"\#(Data(yaml.utf8).base64EncodedString())"}"#)
             }
             return (200, "{}")
@@ -156,7 +166,8 @@ final class RecipeSubmitterTests: XCTestCase {
         RecipeSubmitter(repository: repository, token: "gho_test", session: FakeGitHub.session()) { _ in }
     }
 
-    private func recipe(authors: [String]? = nil) -> Recipe {
+    /// The recipe submitted in these tests, as its community check made it.
+    static func baseRecipe(authors: [String]? = nil) -> Recipe {
         var draft = RecipeDraft(source: .folder(URL(fileURLWithPath: "/Games/Real Game")), title: "Real Game")
         draft.launchProgram = "Game.exe"
         draft.recipeID = "dxvk"
@@ -164,6 +175,11 @@ final class RecipeSubmitterTests: XCTestCase {
         draft.authors = authors ?? []
         return draft.makeRecipe()
     }
+
+    private func recipe(authors: [String]? = nil) -> Recipe { Self.baseRecipe(authors: authors) }
+
+    /// The submitted recipe's configuration ID.
+    private var id: String { ConfigurationID.make(recipe()) }
 
     private var details: GameDetails {
         var details = GameDetails(from: recipe())
@@ -178,17 +194,32 @@ final class RecipeSubmitterTests: XCTestCase {
         FakeGitHub.state.writes.filter { $0.contains("/repos/\(FakeGitHub.upstream)/git/refs/heads/main") }
     }
 
+    /// A published recipe at recipes/real-game/<id>.yaml: this configuration with other launch
+    /// options (a variant), by `authors`.
+    /// `args: nil` keeps the submitted recipe's own launch options (the same settings).
+    private func publish(_ id: String, authors: [String], args: [String]? = ["-published"], change: (inout Recipe) -> Void = { _ in }) {
+        var published = recipe(authors: authors)
+        published.id = id
+        if let args { published.launch?.args = args }
+        change(&published)
+        let path = "recipes/real-game/\(id).yaml"
+        FakeGitHub.state.upstreamFiles.insert(path)
+        FakeGitHub.state.publishedRecipes[path] = published
+    }
+
     func testContributorGoesThroughAFork() async throws {
         let result = try await submitter().submit(recipe(), report: nil, hardware: Macs.m3Pro, previous: nil, game: details)
 
+        XCTAssertTrue(id.hasPrefix("real-game-"), "The recipe goes in as its configuration's ID, not the typed one")
         XCTAssertEqual(result.fork, "octocat/distiller-recipes")
-        XCTAssertEqual(result.branch, "recipe/real-game/dxvk")
+        XCTAssertEqual(result.branch, "recipe/real-game/\(id)")
+        XCTAssertEqual(result.recipeID, id)
         XCTAssertTrue(FakeGitHub.state.writes.contains("POST /repos/nullfx/distiller-recipes/forks"))
-        XCTAssertNotNil(FakeGitHub.state.refs["octocat/distiller-recipes"]?["recipe/real-game/dxvk"])
-        XCTAssertNil(FakeGitHub.state.refs[FakeGitHub.upstream]?["recipe/real-game/dxvk"], "Contributors don't branch upstream")
-        XCTAssertEqual(FakeGitHub.state.pullRequestBody["head"] as? String, "octocat:recipe/real-game/dxvk")
+        XCTAssertNotNil(FakeGitHub.state.refs["octocat/distiller-recipes"]?["recipe/real-game/\(id)"])
+        XCTAssertNil(FakeGitHub.state.refs[FakeGitHub.upstream]?["recipe/real-game/\(id)"], "Contributors don't branch upstream")
+        XCTAssertEqual(FakeGitHub.state.pullRequestBody["head"] as? String, "octocat:recipe/real-game/\(id)")
         XCTAssertEqual(FakeGitHub.state.pullRequestBody["base"] as? String, "main")
-        XCTAssertEqual(Set(FakeGitHub.state.treeFiles), ["recipes/real-game/dxvk.yaml", "games/real-game.yaml"], "The new game's file comes with its first recipe")
+        XCTAssertEqual(Set(FakeGitHub.state.treeFiles), ["recipes/real-game/\(id).yaml", "games/real-game.yaml"], "The new game's file comes with its first recipe")
         XCTAssertEqual(writesToMain, [])
     }
 
@@ -200,28 +231,29 @@ final class RecipeSubmitterTests: XCTestCase {
             recipe(), report: nil, hardware: Macs.m3Pro, previous: nil, game: details,
             media: SubmissionMedia(icon: icon, screenshots: [cover, second])
         )
-        XCTAssertEqual(Set(FakeGitHub.state.treeBlobFiles), ["media/real-game/icon.png", "media/real-game/dxvk/1.jpg", "media/real-game/dxvk/2.jpg"])
+        XCTAssertEqual(Set(FakeGitHub.state.treeBlobFiles), ["media/real-game/icon.png", "media/real-game/\(id)/1.jpg", "media/real-game/\(id)/2.jpg"])
         XCTAssertEqual(FakeGitHub.state.blobs.count, 3)
         XCTAssertEqual(Set(FakeGitHub.state.blobs), [icon, cover, second])
         XCTAssertEqual(FakeGitHub.state.treeDeletedFiles, [])
         XCTAssertTrue(FakeGitHub.state.writes.contains("POST /repos/octocat/distiller-recipes/git/blobs"), "Blobs go where the branch is")
 
-        // The catalogue's icon for the game is kept; the recipe's screenshots are replaced,
-        // and ones beyond the new set are removed.
+        // Revising your own recipe: the catalogue's icon for the game is kept; the recipe's
+        // screenshots are replaced, and ones beyond the new set are removed.
         FakeGitHub.state = FakeGitHub.State()
-        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml", "media/real-game/icon.png", "media/real-game/dxvk/2.jpg", "media/real-game/dxvk/3.jpg"]
+        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml", "media/real-game/icon.png", "media/real-game/\(id)/2.jpg", "media/real-game/\(id)/3.jpg"]
+        publish(id, authors: ["octocat"])
         _ = try await submitter().submit(
             recipe(), report: nil, hardware: Macs.m3Pro, previous: nil, game: nil,
             media: SubmissionMedia(icon: icon, screenshots: [cover])
         )
-        XCTAssertEqual(FakeGitHub.state.treeBlobFiles, ["media/real-game/dxvk/1.jpg"])
-        XCTAssertEqual(FakeGitHub.state.treeDeletedFiles, ["media/real-game/dxvk/2.jpg", "media/real-game/dxvk/3.jpg"])
+        XCTAssertEqual(FakeGitHub.state.treeBlobFiles, ["media/real-game/\(id)/1.jpg"])
+        XCTAssertEqual(FakeGitHub.state.treeDeletedFiles, ["media/real-game/\(id)/2.jpg", "media/real-game/\(id)/3.jpg"])
 
         // Without screenshots, published ones are left alone; at most three are sent.
         FakeGitHub.state = FakeGitHub.State()
-        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml", "media/real-game/dxvk/1.jpg"]
+        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml", "media/real-game/\(id)/1.jpg"]
         _ = try await submitter().submit(recipe(), report: nil, hardware: Macs.m3Pro, previous: nil, game: nil)
-        XCTAssertEqual(FakeGitHub.state.treeFiles, ["recipes/real-game/dxvk.yaml"])
+        XCTAssertEqual(FakeGitHub.state.treeFiles, ["recipes/real-game/\(id).yaml"])
         XCTAssertEqual(SubmissionMedia(screenshots: [cover, cover, cover, second]).screenshots.count, 3)
     }
 
@@ -262,16 +294,16 @@ final class RecipeSubmitterTests: XCTestCase {
 
         XCTAssertEqual(result.fork, FakeGitHub.upstream)
         XCTAssertFalse(FakeGitHub.state.writes.contains { $0.hasSuffix("/forks") }, "No fork for maintainers")
-        XCTAssertEqual(FakeGitHub.state.refs[FakeGitHub.upstream]?["recipe/real-game/dxvk"], "new-commit")
+        XCTAssertEqual(FakeGitHub.state.refs[FakeGitHub.upstream]?["recipe/real-game/\(id)"], "new-commit")
         XCTAssertEqual(FakeGitHub.state.refs[FakeGitHub.upstream]?["main"], "base-sha", "main is untouched")
-        XCTAssertEqual(FakeGitHub.state.pullRequestBody["head"] as? String, "recipe/real-game/dxvk")
+        XCTAssertEqual(FakeGitHub.state.pullRequestBody["head"] as? String, "recipe/real-game/\(id)")
         XCTAssertEqual(writesToMain, [])
     }
 
     func testExistingGameIsntRewrittenAndNewGameNeedsDetails() async throws {
         FakeGitHub.state.upstreamFiles = ["games/real-game.yaml"]
         _ = try await submitter().submit(recipe(), report: nil, hardware: Macs.m3Pro, previous: nil, game: nil)
-        XCTAssertEqual(FakeGitHub.state.treeFiles, ["recipes/real-game/dxvk.yaml"])
+        XCTAssertEqual(FakeGitHub.state.treeFiles, ["recipes/real-game/\(id).yaml"])
 
         FakeGitHub.state = FakeGitHub.State()
         do {
@@ -285,34 +317,71 @@ final class RecipeSubmitterTests: XCTestCase {
         await XCTAssertThrowsErrorAsync(try await self.submitter().submit(self.recipe(), report: nil, hardware: Macs.m3Pro, previous: nil, game: empty))
     }
 
-    func testRevisingAMergedRecipe() async throws {
-        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml", "recipes/real-game/dxvk.yaml"]
+    func testSameConfigurationWithOtherSettingsBecomesAVariant() async throws {
+        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml"]
+        publish(id, authors: ["someone-else"])
+        // Adding yourself to your own copy's authors doesn't make it yours.
+        let result = try await submitter().submit(recipe(authors: ["someone-else", "octocat"]), report: nil, hardware: Macs.m3Pro, previous: nil)
+        XCTAssertEqual(result.branch, "recipe/real-game/\(id)-2", "Beside the published one, never replacing it")
+        XCTAssertEqual(FakeGitHub.state.treeFiles, ["recipes/real-game/\(id)-2.yaml"])
+        XCTAssertTrue((FakeGitHub.state.pullRequestBody["title"] as? String ?? "").hasPrefix("Add"))
 
-        // Someone else's recipe: refused, with advice to fork it under a new ID. Adding yourself
-        // to your own copy's authors doesn't help; the published recipe decides.
-        FakeGitHub.state.publishedAuthors = ["someone-else"]
-        do {
-            _ = try await submitter().submit(recipe(authors: ["someone-else", "octocat"]), report: nil, hardware: Macs.m3Pro, previous: nil)
-            XCTFail("Only authors and maintainers may revise")
-        } catch GitHubError.recipeExists(let path) {
-            XCTAssertEqual(path, "recipes/real-game/dxvk.yaml")
-        }
-
-        // One of its published authors: an update branch and an "Update" pull request.
-        FakeGitHub.state.publishedAuthors = ["octocat"]
-        let result = try await submitter().submit(recipe(authors: ["octocat"]), report: nil, hardware: Macs.m3Pro, previous: nil)
-        XCTAssertEqual(result.branch, "recipe/real-game/dxvk-update")
-        XCTAssertTrue((FakeGitHub.state.pullRequestBody["title"] as? String ?? "").hasPrefix("Update"), "\(FakeGitHub.state.pullRequestBody)")
-
-        // A maintainer may revise anyone's recipe.
+        // The next free number after the published variants.
         FakeGitHub.state = FakeGitHub.State()
-        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml", "recipes/real-game/dxvk.yaml"]
+        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml"]
+        publish(id, authors: ["a"])
+        publish("\(id)-2", authors: ["b"], args: ["-two"])
+        publish("\(id)-4", authors: ["c"], args: ["-four"])
+        let next = try await submitter().target(for: recipe())
+        XCTAssertEqual(next.recipeID, "\(id)-5")
+        XCTAssertEqual(next.placement, .newVariant(5))
+
+        // A maintainer who isn't an author adds a variant too.
+        FakeGitHub.state = FakeGitHub.State()
+        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml"]
         FakeGitHub.state.login = "nullfx"
         FakeGitHub.state.canPush = true
+        publish(id, authors: ["someone-else"])
         let maintained = try await submitter().submit(recipe(authors: ["someone-else"]), report: nil, hardware: Macs.m3Pro, previous: nil)
-        XCTAssertEqual(maintained.fork, FakeGitHub.upstream)
-        XCTAssertEqual(maintained.branch, "recipe/real-game/dxvk-update")
+        XCTAssertEqual(maintained.branch, "recipe/real-game/\(id)-2")
         XCTAssertEqual(writesToMain, [])
+    }
+
+    func testTheSameSettingsAreAlreadyPublished() async throws {
+        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml"]
+        publish("\(id)-2", authors: ["someone-else"], args: nil)
+        publish(id, authors: ["a"])
+        let target = try await submitter().target(for: recipe())
+        XCTAssertEqual(target.placement, .alreadyPublished("\(id)-2"))
+        XCTAssertFalse(target.canSubmit)
+        do {
+            _ = try await submitter().submit(recipe(), report: nil, hardware: Macs.m3Pro, previous: nil)
+            XCTFail("Submitted a recipe that's already published")
+        } catch GitHubError.alreadyPublished(let published) {
+            XCTAssertEqual(published, "\(id)-2")
+        }
+        XCTAssertFalse(FakeGitHub.state.writes.contains { $0.hasSuffix("/pulls") })
+    }
+
+    func testRevisingYourOwnVariant() async throws {
+        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml"]
+        publish(id, authors: ["someone-else"])
+        publish("\(id)-2", authors: ["octocat"], args: ["-mine"])
+        var mine = recipe()
+        mine.id = "\(id)-2"
+        let result = try await submitter().submit(mine, report: nil, hardware: Macs.m3Pro, previous: nil)
+        XCTAssertEqual(result.branch, "recipe/real-game/\(id)-2-update")
+        XCTAssertEqual(FakeGitHub.state.treeFiles, ["recipes/real-game/\(id)-2.yaml"])
+        XCTAssertTrue((FakeGitHub.state.pullRequestBody["title"] as? String ?? "").hasPrefix("Update"), "\(FakeGitHub.state.pullRequestBody)")
+    }
+
+    func testACollisionUsesTwelveCharacters() async throws {
+        // Another configuration (another graphics layer) published under this one's 8 characters.
+        FakeGitHub.state.upstreamFiles = ["games/real-game.yaml"]
+        publish(id, authors: ["someone-else"]) { $0.stack.graphics = .dxmt }
+        let target = try await submitter().target(for: recipe())
+        XCTAssertEqual(target.recipeID, ConfigurationID.make(recipe(), length: ConfigurationID.longLength))
+        XCTAssertEqual(target.placement, .newConfiguration)
     }
 
     func testResubmittingWhileThePullRequestIsOpenUpdatesIt() async throws {
@@ -322,23 +391,24 @@ final class RecipeSubmitterTests: XCTestCase {
         let second = try await submitter().submit(recipe(), report: nil, hardware: Macs.m3Pro, previous: first)
         XCTAssertEqual(second.pullRequest, first.pullRequest)
         XCTAssertNotNil(second.updatedAt)
-        XCTAssertTrue(FakeGitHub.state.writes.contains("PATCH /repos/octocat/distiller-recipes/git/refs/heads/recipe/real-game/dxvk"), "\(FakeGitHub.state.writes)")
+        XCTAssertTrue(FakeGitHub.state.writes.contains("PATCH /repos/octocat/distiller-recipes/git/refs/heads/recipe/real-game/\(id)"), "\(FakeGitHub.state.writes)")
         XCTAssertFalse(FakeGitHub.state.writes.contains { $0.hasSuffix("/pulls") }, "No second pull request")
     }
 
     func testTargetDescribesWhereASubmissionGoes() async throws {
-        FakeGitHub.state.upstreamFiles = ["recipes/real-game/dxvk.yaml"]
-        FakeGitHub.state.publishedAuthors = ["octocat"]
         let contributor = try await submitter().target(for: recipe())
-        XCTAssertEqual(contributor, SubmissionTarget(isMaintainer: false, gameExists: false, recipeExists: true, canRevise: true))
-        FakeGitHub.state.publishedAuthors = ["someone-else"]
-        let stranger = try await submitter().target(for: recipe(authors: ["octocat"]))
-        XCTAssertFalse(stranger.canRevise, "Your own copy's author list doesn't count")
-
+        XCTAssertEqual(contributor, SubmissionTarget(isMaintainer: false, gameExists: false, recipeID: id, placement: .newConfiguration))
         FakeGitHub.state.canPush = true
         let maintainer = try await submitter().target(for: recipe())
         XCTAssertTrue(maintainer.isMaintainer)
-        XCTAssertTrue(maintainer.canRevise)
+    }
+
+    func testTheGameTakesTheSubmittedID() throws {
+        let game = Game(id: "real", title: "Real Game", bottleID: "real", recipe: recipe())
+        let submission = RecipeSubmission(repository: "nullfx/distiller-recipes", pullRequest: 7, url: "https://x", fork: "octocat/distiller-recipes",
+                                          branch: "b", recipePath: "recipes/real-game/\(id)-3.yaml", submittedAt: Date())
+        XCTAssertEqual(game.submitted(submission).recipe.id, "\(id)-3")
+        XCTAssertEqual(submission.recipeID, "\(id)-3")
     }
 
     func testGameFileMatchesTheSchemaShape() throws {

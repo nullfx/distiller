@@ -21,8 +21,13 @@ struct LinkInstallSheet: View {
                 .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Install \(game.title)?").font(.title2.weight(.semibold))
-                    Text([recipe.name ?? recipe.id, graphicsName(recipe.graphics), rating(recipe)].joined(separator: " · "))
+                    Text([recipe.heading(gameTitle: game.title), rating(recipe)].joined(separator: " · "))
                         .foregroundStyle(.secondary)
+                    if let target = recipe.target, let hardware = model.hardware, !target.matches(hardware) {
+                        Label("Built for \(target.summary.prefix(1).lowercased() + target.summary.dropFirst()); this Mac isn't one of them.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.callout).foregroundStyle(.orange)
+                    }
                 }
             }
 

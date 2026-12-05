@@ -1,6 +1,6 @@
 // Adds Copy buttons to the docs' code samples, and lists the catalogue's example recipes
 // (examples.json) in the recipe format section.
-import { graphicsName } from "./catalogue-data.js";
+import { recipeHeading, targetSummary } from "./catalogue-data.js";
 import { el, fetchCatalogue, recipeViewer } from "./site.js";
 
 for (const pre of document.querySelectorAll("pre[data-copy]")) {
@@ -28,8 +28,8 @@ fetchCatalogue("examples.json").then((index) => {
     return;
   }
   examples.replaceChildren(...items.map(({ game, recipe }) => recipeViewer(recipe.path, {
-    title: `${game.title}: ${recipe.id} (${graphicsName(recipe.graphics)}${recipe.forked_from ? `, a fork of ${recipe.forked_from}` : ""})`,
-    downloadName: `${game.slug}-${recipe.id}.yaml`,
+    title: `${game.title}: ${recipeHeading(recipe, game.title)}${targetSummary(recipe.target) ? `, for ${targetSummary(recipe.target)}` : ""} (${recipe.id})`,
+    downloadName: `${recipe.id}.yaml`,
   })).filter(Boolean));
 }).catch(() => {
   examples.replaceChildren(el("p", {}, "See the ", el("a", { href: "https://github.com/nullfx/distiller-recipes/tree/main/recipes", text: "recipes folder" }), " in the repository."));

@@ -26,6 +26,9 @@ public struct ResolvedRecipe: Codable, Equatable, Sendable {
     public var gameSlug: String
     public var runner: RunnerRequirement
     public var graphics: GraphicsBackend
+    /// The graphics layer's pinned version (`stack.graphics_version`), when the layer is still
+    /// the recipe's own (an overlay or override that switches layers drops it).
+    public var graphicsVersion: String? = nil
     public var sync: SyncMode
     public var windowsVersion: String
     public var retina: Bool
@@ -65,11 +68,15 @@ public enum RecipeResolver {
             appliedOverlays: [],
             appliedOverlayNotes: []
         )
+        result.graphicsVersion = recipe.stack.graphicsVersion
 
         for (index, overlay) in (recipe.overlays ?? []).enumerated() where OverlayMatcher.matches(overlay.when, hardware) {
             if let stack = overlay.stack {
                 if let runner = stack.runner { result.runner = runner }
-                if let graphics = stack.graphics { result.graphics = graphics }
+                if let graphics = stack.graphics, graphics != result.graphics {
+                    result.graphics = graphics
+                    result.graphicsVersion = nil
+                }
                 if let sync = stack.sync { result.sync = sync }
             }
             result.env.merge(overlay.env ?? [:]) { _, new in new }
@@ -85,7 +92,10 @@ public enum RecipeResolver {
         }
 
         if let overrides {
-            if let graphics = overrides.graphics { result.graphics = graphics }
+            if let graphics = overrides.graphics, graphics != result.graphics {
+                result.graphics = graphics
+                result.graphicsVersion = nil
+            }
             result.env.merge(overrides.env ?? [:]) { _, new in new }
             result.dllOverrides.merge(overrides.dllOverrides ?? [:]) { _, new in new }
             if let args = overrides.args { result.launch?.args = args }

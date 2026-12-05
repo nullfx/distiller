@@ -8,8 +8,8 @@ final class CommunityGameDetailTests: XCTestCase {
     func testDecodesBuilderOutput() throws {
         let detail = try JSONDecoder().decode(CommunityGameDetail.self, from: Data(contentsOf: fixtureURL("game-detail", "json")))
         XCTAssertEqual(detail.slug, "example-dx11-game")
-        let recipe = try XCTUnwrap(detail.recipe("d3dmetal"))
-        XCTAssertEqual(recipe.path, "recipes/example-dx11-game/d3dmetal.yaml")
+        let recipe = try XCTUnwrap(detail.recipe("example-dx11-game-84d4d597"))
+        XCTAssertEqual(recipe.path, "recipes/example-dx11-game/example-dx11-game-84d4d597.yaml")
         XCTAssertEqual(recipe.recipe?.stack.graphics, .d3dmetal)
         XCTAssertEqual(recipe.reports.count, 3)
         let report = try XCTUnwrap(recipe.reports.first)
@@ -21,7 +21,7 @@ final class CommunityGameDetailTests: XCTestCase {
         XCTAssertFalse(unmeasured.isMeasured)
         XCTAssertEqual(report.hardwareKey, "M1-Base-8gpu-8gb-macos26")
         XCTAssertEqual(report.notes, "Example only.")
-        XCTAssertNotNil(detail.recipe("dxmt-low-memory")?.recipe)
+        XCTAssertNotNil(detail.recipe("example-dx11-game-023bf796")?.recipe)
     }
 
     func testOddEntriesDontHideTheRest() throws {
@@ -48,7 +48,7 @@ final class CommunityGameDetailTests: XCTestCase {
 
     func testSummarisesARecipe() throws {
         let detail = try JSONDecoder().decode(CommunityGameDetail.self, from: Data(contentsOf: fixtureURL("game-detail", "json")))
-        let recipe = try XCTUnwrap(detail.recipe("d3dmetal")?.recipe)
+        let recipe = try XCTUnwrap(detail.recipe("example-dx11-game-84d4d597")?.recipe)
         let lines = Dictionary(uniqueKeysWithValues: CatalogueText.settings(of: recipe).map { ($0.label, $0.value) })
         XCTAssertEqual(lines["Graphics"], "D3DMetal")
         XCTAssertEqual(lines["Windows version"], "Windows 10")
@@ -57,6 +57,17 @@ final class CommunityGameDetailTests: XCTestCase {
         XCTAssertEqual(lines["Environment"], "MTL_HUD_ENABLED=0")
         XCTAssertEqual(lines["Arguments"], "-windowed")
         XCTAssertEqual(CatalogueText.settings(of: recipe).first?.label, "Wine")
+        XCTAssertNil(lines["Built for"], "Any Mac")
+        // The low-memory configuration says which Macs it's built for, like the website.
+        let low = try XCTUnwrap(detail.recipe("example-dx11-game-023bf796")?.recipe)
+        let lowLines = Dictionary(uniqueKeysWithValues: CatalogueText.settings(of: low).map { ($0.label, $0.value) })
+        XCTAssertEqual(lowLines["Built for"], "Macs with 8 GB of memory or less")
+        var pinned = recipe
+        pinned.stack.runner = RunnerRequirement(family: "sikarugir", source: "sikarugir", version: "10.0_8")
+        pinned.stack.graphicsVersion = "4.0b3"
+        let pinnedLines = Dictionary(uniqueKeysWithValues: CatalogueText.settings(of: pinned).map { ($0.label, $0.value) })
+        XCTAssertEqual(pinnedLines["Graphics"], "D3DMetal 4.0b3")
+        XCTAssertTrue(pinnedLines["Wine"]?.contains("10.0_8 (sikarugir)") == true, pinnedLines["Wine"] ?? "")
     }
 
     func testOnlyFollowsHTTPSLinks() {

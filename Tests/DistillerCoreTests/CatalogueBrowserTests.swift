@@ -8,9 +8,9 @@ final class CatalogueBrowserTests: XCTestCase {
         let json = #"""
         [
           {"slug":"guild-wars-2","title":"Guild Wars 2","publisher":"ArenaNet","genres":["mmo","rpg"],"graphics":["dxvk"],
-           "summary":{"rating":82,"stars":4,"reports":1},"updated":"2026-11-07","recipes":[]},
+           "summary":{"rating":82,"ranked":81.6,"stars":4,"reports":1},"updated":"2026-11-07","recipes":[]},
           {"slug":"another-game","title":"another Game","genres":["puzzle"],"graphics":["d3dmetal"],
-           "summary":{"rating":95,"stars":4.7,"reports":3},"updated":"2026-10-01","recipes":[]},
+           "summary":{"rating":95,"ranked":61.3,"stars":4.7,"reports":3},"updated":"2026-10-01","recipes":[]},
           {"slug":"old-game","title":"Zebra Quest","description":"A quest with zebras.","genres":["rpg"],"graphics":["wined3d"],
            "summary":{"rating":null,"reports":0},"recipes":[]}
         ]
@@ -38,7 +38,7 @@ final class CatalogueBrowserTests: XCTestCase {
 
     func testSortsByTitleRatingAndNewestReport() {
         XCTAssertEqual(titles("", CatalogueFilter(sort: .title)), ["another Game", "Guild Wars 2", "Zebra Quest"])
-        XCTAssertEqual(titles("", CatalogueFilter(sort: .rating)), ["another Game", "Guild Wars 2", "Zebra Quest"])
+        XCTAssertEqual(titles("", CatalogueFilter(sort: .rating)), ["Guild Wars 2", "another Game", "Zebra Quest"], "By the ranking number, which counts reports")
         XCTAssertEqual(titles("", CatalogueFilter(sort: .updated)), ["Guild Wars 2", "another Game", "Zebra Quest"])
     }
 

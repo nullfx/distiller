@@ -4,25 +4,31 @@ import assert from "node:assert/strict";
 import {
   CATALOGUE_BASE, chipFamily, coverPath, describeHardwareKey, describeRecipe, facets, filterGames,
   highlightYAML, installLink, mediaURL, officialInstaller, openLink, rankRecipes, recipeRawURL, recipeSourceURL, safeHttpsURL, sortGames, scoreInfo, reportScore,
+  isConfigurationOf, recipeHeading, targetSummary, galleryPictures, MAX_GALLERY_PICTURES,
 } from "../assets/catalogue-data.js";
 
 const games = [
   {
     slug: "guild-wars-2", title: "Guild Wars 2", publisher: "ArenaNet", genres: ["mmo", "rpg"],
-    graphics: ["dxvk"], summary: { rating: 82, stars: 4, reports: 1 }, updated: "2026-11-07",
+    graphics: ["dxvk"], summary: { rating: 82, ranked: 81.6, stars: 4, reports: 1 }, updated: "2026-11-07",
     recipes: [
       { id: "dxvk", summary: { rating: 82, stars: 4, reports: 1 }, screenshots: ["media/guild-wars-2/dxvk/1.jpg"] },
       { id: "wined3d", summary: { rating: null, reports: 0 } },
     ],
   },
-  { slug: "another-game", title: "another Game", genres: ["puzzle"], graphics: ["d3dmetal"], summary: { rating: 95, stars: 4.7, reports: 3 }, updated: "2026-10-01", recipes: [] },
+  { slug: "another-game", title: "another Game", genres: ["puzzle"], graphics: ["d3dmetal"], summary: { rating: 95, ranked: 61.3, stars: 4.7, reports: 3 }, updated: "2026-10-01", recipes: [] },
   { slug: "old-game", title: "Zebra Quest", description: "A quest with zebras.", genres: ["rpg"], graphics: ["wined3d"], summary: { rating: null, reports: 0 }, recipes: [] },
 ];
 
-test("links to Distiller only for valid slugs", () => {
-  assert.equal(installLink("guild-wars-2", "dxvk"), "distiller://install?game=guild-wars-2&recipe=dxvk");
-  assert.equal(installLink("Guild Wars", "dxvk"), null);
+test("links to Distiller only for the game's configuration IDs", () => {
+  assert.equal(installLink("guild-wars-2", "guild-wars-2-0123abcd"), "distiller://install?game=guild-wars-2&recipe=guild-wars-2-0123abcd");
+  assert.equal(installLink("guild-wars-2", "guild-wars-2-0123abcd-2"), "distiller://install?game=guild-wars-2&recipe=guild-wars-2-0123abcd-2");
+  assert.equal(installLink("guild-wars-2", "dxvk"), null, "not a configuration ID");
+  assert.equal(installLink("guild-wars-2", "guild-wars-0123abcd"), null, "another game's");
+  assert.equal(installLink("guild-wars-2", "guild-wars-2-0123abcd-1"), null);
+  assert.equal(installLink("Guild Wars", "guild-wars-2-0123abcd"), null);
   assert.equal(installLink("guild-wars-2", "x&game=evil"), null);
+  assert.equal(isConfigurationOf("guild-wars-2", "guild-wars-2-0123abcd4567"), true);
   assert.equal(openLink("guild-wars-2"), "distiller://game/guild-wars-2");
   assert.equal(openLink("../x"), null);
 });
@@ -62,7 +68,7 @@ test("filters by text, genre, graphics layer and rating", () => {
 test("sorts by title, rating and newest report", () => {
   const titles = (list) => list.map((game) => game.title);
   assert.deepEqual(titles(sortGames(games, "title")), ["another Game", "Guild Wars 2", "Zebra Quest"]);
-  assert.deepEqual(titles(sortGames(games, "rating")), ["another Game", "Guild Wars 2", "Zebra Quest"]);
+  assert.deepEqual(titles(sortGames(games, "rating")), ["Guild Wars 2", "another Game", "Zebra Quest"]); // by the ranking number
   assert.deepEqual(titles(sortGames(games, "updated")), ["Guild Wars 2", "another Game", "Zebra Quest"]);
 });
 
@@ -142,4 +148,33 @@ test("officialInstaller reads a link or, published separately, only a download p
   assert.deepEqual(officialInstaller({ download_page: "https://www.example.com/download", download_page_updates: true }),
     { page: "https://www.example.com/download", updates: true });
   assert.equal(officialInstaller({}), null);
+});
+
+test("recipes rank by the ranking number and read as their stack", () => {
+  const recipes = [
+    { id: "g-00000001", summary: { rating: 100, ranked: 62.5, reports: 1 } },
+    { id: "g-00000002", summary: { rating: 85, ranked: 84.8, reports: 200 } },
+    { id: "g-00000003", summary: { rating: null, reports: 0 } },
+  ];
+  assert.deepEqual(rankRecipes(recipes).map((r) => r.id), ["g-00000002", "g-00000001", "g-00000003"]);
+  const recipe = { runner_family: "winehq", runner_source: "wine-staging", runner_version: "11.21", graphics: "dxvk", graphics_version: "1.10.3", variant: 2, name: "High settings" };
+  assert.equal(recipeHeading(recipe, "Guild Wars 2"), "wine-staging 11.21 + DXVK 1.10.3 · variant 2 · High settings");
+  assert.equal(recipeHeading({ runner_family: "crossover", graphics: "d3dmetal", variant: 1, name: "Guild Wars 2" }, "Guild Wars 2"), "crossover + D3DMetal");
+  assert.equal(targetSummary({ max_memory_gb: 8 }), "Macs with 8 GB of memory or less");
+  assert.equal(targetSummary({ min_memory_gb: 32, chip_tier: ["Max", "Ultra"] }), "Macs with 32 GB of memory or more, Max or Ultra chips");
+  assert.equal(targetSummary(null), null);
+  const lines = describeRecipe({ stack: { runner: { family: "sikarugir", source: "sikarugir", version: "10.0_8" }, graphics: "d3dmetal", graphics_version: "4.0b3" }, target: { max_memory_gb: 8 } });
+  assert.deepEqual(lines.slice(0, 3), [["Wine", "sikarugir 10.0_8 (sikarugir)"], ["Graphics", "D3DMetal 4.0b3"], ["Built for", "Macs with 8 GB of memory or less"]]);
+});
+
+test("a game's gallery shows every recipe's cover first and stops at nine", () => {
+  const recipe = (id, count) => ({ id, screenshots: Array.from({ length: count }, (_, n) => `media/g/${id}/${n + 1}.jpg`) });
+  const pictures = galleryPictures([recipe("a", 3), { id: "b" }, recipe("c", 2)]);
+  assert.deepEqual(pictures.map((p) => p.path), ["media/g/a/1.jpg", "media/g/c/1.jpg", "media/g/a/2.jpg", "media/g/c/2.jpg", "media/g/a/3.jpg"]);
+  assert.deepEqual(pictures.map((p) => p.recipe.id), ["a", "c", "a", "c", "a"]);
+  const many = galleryPictures(Array.from({ length: 10 }, (_, n) => recipe(`r${n + 1}`, 3)));
+  assert.equal(many.length, MAX_GALLERY_PICTURES);
+  assert.deepEqual(many.map((p) => p.path), Array.from({ length: 9 }, (_, n) => `media/g/r${n + 1}/1.jpg`));
+  assert.deepEqual(galleryPictures([]), []);
+  assert.deepEqual(galleryPictures(undefined), []);
 });

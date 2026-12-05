@@ -43,13 +43,18 @@ public struct CommunityReport: Decodable, Sendable, Identifiable {
     /// The measured average frame rate (nil: not measured).
     public var fpsAverage: Double?
     public var notes: String?
+    /// The recipe revision it ran, and whether that's the published one (schema 4); a report
+    /// from before the recipe changed still counts, and is shown as older.
+    public var revision: String?
+    public var isCurrent: Bool = true
 
     public var id: String { [date, hardwareKey, stars.map(String.init), notes].compactMap { $0 }.joined(separator: "|") }
     public var isMeasured: Bool { fpsAverage != nil }
 
     enum CodingKeys: String, CodingKey {
-        case date, stars, crashed, score, notes, measured
+        case date, stars, crashed, score, notes, measured, revision
         case hardwareKey = "hardware_key"
+        case isCurrent = "current"
     }
 
     struct Measured: Decodable {
@@ -66,6 +71,8 @@ public struct CommunityReport: Decodable, Sendable, Identifiable {
         hardwareKey = try? container.decodeIfPresent(String.self, forKey: .hardwareKey)
         fpsAverage = (try? container.decodeIfPresent(Measured.self, forKey: .measured))??.fpsAverage
         notes = try? container.decodeIfPresent(String.self, forKey: .notes)
+        revision = try? container.decodeIfPresent(String.self, forKey: .revision)
+        isCurrent = (try? container.decodeIfPresent(Bool.self, forKey: .isCurrent)) ?? true
     }
 }
 
@@ -110,8 +117,10 @@ public enum CatalogueText {
     public static func settings(of recipe: Recipe) -> [(label: String, value: String)] {
         var lines: [(String, String)] = []
         let runner = recipe.stack.runner
-        lines.append(("Wine", wineFamily(runner.family) + (runner.minVersion.map { " \($0) or later" } ?? "")))
-        lines.append(("Graphics", recipe.stack.graphics.displayName))
+        let pinned = runner.version.map { " \($0)" } ?? runner.minVersion.map { " \($0) or later" } ?? ""
+        lines.append(("Wine", wineFamily(runner.family) + pinned + (runner.source.map { " (\($0))" } ?? "")))
+        lines.append(("Graphics", recipe.stack.graphics.displayName + (recipe.stack.graphicsVersion.map { " \($0)" } ?? "")))
+        if let target = recipe.target, !target.isEmpty { lines.append(("Built for", target.summary)) }
         if let sync = recipe.stack.sync { lines.append(("Sync", sync.rawValue)) }
         if let windows = recipe.prefix?.windows {
             lines.append(("Windows version", windows.hasPrefix("win") ? "Windows " + windows.dropFirst(3) : windows))
