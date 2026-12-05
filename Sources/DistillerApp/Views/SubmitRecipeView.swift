@@ -324,7 +324,7 @@ struct SubmitRecipeView: View {
         let shared = game.communityCheck?.sharedCaptures ?? []
         return Section {
             if pictures.captures.isEmpty {
-                Label("The community check didn't capture any screenshots. They're optional, but they help players choose. To add some, run the check again and use Capture (or ⌃⌥⌘S) while the game is running, or leave Capture Automatically on, or take them with the game's own screenshot key, which the check also collects. If capturing fails, allow Distiller in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording.", systemImage: "camera.metering.unknown")
+                Label("The community check didn't capture any screenshots. They're optional, but they help players choose. To add some, use Play and Capture below. If capturing fails, allow Distiller in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording.", systemImage: "camera.metering.unknown")
                     .foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
@@ -340,6 +340,8 @@ struct SubmitRecipeView: View {
                                             model.setSharedScreenshots([capture.name] + shared.filter { $0 != capture.name }, for: game)
                                         }
                                         .disabled(shared.first == capture.name)
+                                        Divider()
+                                        Button("Remove") { model.removeCommunityCapture(capture.name, from: game) }
                                     }
                             }
                         }
@@ -350,6 +352,19 @@ struct SubmitRecipeView: View {
                          : "Sharing \(shared.count) of up to \(CommunityMedia.maxSharedScreenshots). Click to add or remove; the first is the cover (right-click another to make it the cover).")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+            }
+            if CommunityCheck.isCurrent(game) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(model.isPlaying(game)
+                         ? "\(game.title) is running. Capture more screenshots from it with this recipe."
+                         : "Play \(game.title) with this recipe and capture screenshots while it runs.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(model.isPlaying(game) ? "Capture Screenshots…" : "Play and Capture…") { model.captureScreenshots(for: game) }
+                        .help("Opens a small panel above the game for capturing it (⌃⌥⌘S, Capture in 5 s, or `distiller capture` in Terminal)")
                 }
             }
             if let note = existingScreenshotsNote(game, sharing: !shared.isEmpty) {

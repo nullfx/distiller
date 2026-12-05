@@ -97,7 +97,7 @@ public enum SubmissionPlan {
                 ? "- [x] `game.installer.page` is the publisher's official download page, and the recipe installs the installer the player downloads there (checked by \(recipe.game.installer?.updates == true ? "its publisher's signature" : "its SHA-256"))."
                 : "- [x] `game.installer.url` is the publisher's official installer, and the recipe installs from it.",
             "- [x] Distiller's community check passed: it installed the game from that installer in a fresh bottle and the game reached its login or menu.",
-            "- [x] Any screenshot is the contributor's own capture of the community check, made by Distiller.",
+            "- [x] Any screenshot is the contributor's own capture, made by Distiller during the community check or while playing with this recipe.",
             "- [x] I agree to license my contribution under this repository's MIT license (pictures in `media/` stay the publisher's).",
         ]
         return lines.joined(separator: "\n")
