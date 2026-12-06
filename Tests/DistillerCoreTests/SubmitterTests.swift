@@ -223,6 +223,38 @@ final class RecipeSubmitterTests: XCTestCase {
         XCTAssertEqual(writesToMain, [])
     }
 
+    /// A launcher's game: one pull request with its staged recipe and the stages the
+    /// repository doesn't have yet; a stage it has isn't sent again.
+    func testAStagedRecipeBringsItsNewStages() async throws {
+        let bottle = try Stage(kind: .bottle, launcher: LauncherKind.steam.stageLauncher,
+                               installer: PublicInstaller(url: "https://cdn.example.com/SteamSetup.exe", updates: true),
+                               stack: StackSpec(runner: RunnerRequirement(family: "sikarugir"), graphics: .d3dmetal),
+                               launch: LaunchSpec(exe: SteamLibrary.clientPath),
+                               games: LauncherKind.steam.stageGames(launcherExe: SteamLibrary.clientPath)).identified()
+        let larian = try Stage(kind: .launch, launcher: Stage.Launcher(title: "Larian Launcher", slug: "larian"),
+                               program: "Launcher/LariLauncher.exe", skipArgs: ["--skip-launcher"]).identified()
+        let stages = [bottle.ref: bottle, larian.ref: larian]
+        var staged = Recipe(schema: 5, id: "x", notes: "Skips the launcher.", game: GameInfo(title: "Real Game", slug: "real-game"),
+                            stages: [StageUse(uses: bottle.ref, with: .init(id: "1086940")), StageUse(uses: larian.ref, with: .init(skip: true))],
+                            stack: .inherited, launch: LaunchSpec(exe: "", program: "bin/bg3.exe"))
+        staged.id = ConfigurationID.make(staged, stages: stages)
+        FakeGitHub.state.upstreamFiles.insert(SubmissionPlan.stagePath(larian))
+
+        let result = try await submitter().submit(staged, report: nil, hardware: Macs.m3Pro, previous: nil, game: details, stages: stages)
+        XCTAssertEqual(result.recipeID, staged.id, "Its configuration ID, made with its stages")
+        XCTAssertEqual(Set(FakeGitHub.state.treeFiles), ["recipes/real-game/\(staged.id).yaml", "games/real-game.yaml", SubmissionPlan.stagePath(bottle)],
+                       "The new bottle stage comes along; the published launch stage doesn't")
+        let body = FakeGitHub.state.pullRequestBody["body"] as? String ?? ""
+        XCTAssertTrue(body.contains("Runs through: Steam"), body)
+        XCTAssertTrue(body.contains("for the maintainer's review"), body)
+        XCTAssertTrue(body.contains("install log"), body)
+        XCTAssertEqual(writesToMain, [])
+
+        // Its stage file is what the repository will check.
+        let yaml = try SubmissionPlan.stageYAML(bottle)
+        XCTAssertEqual(try StagedRecipe.decodeStage(yaml: yaml), bottle)
+    }
+
     func testPicturesGoInAsBlobs() async throws {
         let icon = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
         let cover = Data([0xFF, 0xD8, 0xFF, 4, 5, 6])

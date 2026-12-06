@@ -240,3 +240,43 @@ extension DistillerEngine {
         return StagedCheck(launcher: launcher.provenance, game: game.provenance, lastPlayed: game.lastPlayedAt)
     }
 }
+
+extension DistillerEngine {
+    /// Records a launcher game's community check from its install logs (`StagedCheck`): what a
+    /// run in a fresh bottle would prove, they already show. The result holds its staged
+    /// recipe, keeps screenshots captured earlier, and takes the game's icon from the library.
+    @discardableResult
+    public func passCheckFromInstallLog(for game: Game) throws -> Game {
+        let check = try stagedCheck(for: game)
+        guard check.passes else {
+            throw DistillerError.setupFailed(check.problems.joined(separator: " "))
+        }
+        let (recipe, stages) = try stagedRecipe(for: game)
+        // Kept, so submitting has them (and the launcher's entry names its stage).
+        for stage in stages.values { try stageStore.save(stage) }
+        if let bottleRef = recipe.stages?.first?.uses, let link = game.launchedBy, var launcher = try? library.game(id: link.launcherID), launcher.stage != bottleRef {
+            launcher.stage = bottleRef
+            try library.upsert(launcher)
+        }
+        var updated = (try? library.game(id: game.id)) ?? game
+        let bottle = try bottles.bottle(id: updated.bottleID)
+        let previous = updated.communityCheck
+        let media = communityMediaFolder(for: updated)
+        try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+        var hasIcon = false
+        if let iconURL = iconURL(for: updated), let data = try? Data(contentsOf: iconURL), let icon = CommunityMedia.icon(from: data) {
+            try icon.write(to: media.appendingPathComponent(CommunityMedia.iconFile), options: .atomic)
+            hasIcon = true
+        }
+        var result = CommunityCheckResult(
+            checkedAt: Date(), recipe: recipe, sourceFingerprint: CommunityCheck.fingerprint(updated.recipe),
+            installerSHA256: "", hardwareKey: hardware.hardwareKey, wine: bottle.wine, graphics: updated.recipe.stack.graphics.rawValue,
+            hasIcon: hasIcon, captures: previous?.captures, sharedCaptures: previous?.sharedCaptures, automaticCaptures: previous?.automaticCaptures,
+            sourceRecipe: updated.recipe
+        )
+        result.fromInstallLog = true
+        updated.communityCheck = result
+        try library.upsert(updated)
+        return updated
+    }
+}

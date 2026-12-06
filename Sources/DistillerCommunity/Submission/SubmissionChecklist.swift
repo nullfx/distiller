@@ -94,6 +94,11 @@ public enum SubmissionChecklist {
             return (.done, context.isNewGame == true ? "Catalogue entry and notes" : "Notes for other players")
 
         case .installer:
+            // A launcher's game: its launcher installs it; the launcher's own installer is its
+            // bottle stage's (checked with the community check).
+            if let link = game.launchedBy {
+                return (.done, "Installed by \(link.kind.displayName)")
+            }
             guard let installer = game.recipe.game.installer else {
                 return (.needed, "Add the official installer link")
             }
@@ -110,6 +115,11 @@ public enum SubmissionChecklist {
             return (.done, host)
 
         case .check:
+            if game.launchedBy != nil {
+                guard let check = game.communityCheck, check.fromInstallLog == true else { return (.needed, "Use the install log") }
+                guard CommunityCheck.isCurrent(game) else { return (.outOfDate, "The recipe changed since it passed") }
+                return (.done, "From the install log, \(check.checkedAt.formatted(date: .abbreviated, time: .omitted))")
+            }
             guard game.recipe.game.installer != nil else { return (.needed, "Needs the installer link first") }
             guard let check = game.communityCheck else { return (.needed, "Not run yet") }
             guard CommunityCheck.isCurrent(game) else {
@@ -150,6 +160,7 @@ public enum SubmissionChecklist {
         case .installer: return issue.message.contains("official public installer")
         // The check chooses the program to launch, so a recipe without one needs the check.
         case .check: return issue.message.contains("community check") || issue.message.contains("program to launch")
+            || issue.message.contains("vouched for") || issue.message.contains("hasn't been played")
         default: return false
         }
     }

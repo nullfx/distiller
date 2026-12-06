@@ -1,5 +1,6 @@
 import XCTest
 @testable import DistillerCore
+@testable import DistillerCommunity
 
 /// What a bottle's install log proves (`InstallLog`), and a launcher game's check from it.
 final class InstallLogTests: XCTestCase {
@@ -81,6 +82,19 @@ final class InstallLogTests: XCTestCase {
         try engine.library.upsert(portal)
         check = try engine.stagedCheck(for: portal)
         XCTAssertTrue(check.passes, "Everything a check would prove is in the logs")
+
+        // Passing from the logs: a check result with its staged recipe, current until the recipe changes.
+        let passed = try engine.passCheckFromInstallLog(for: portal)
+        let result = try XCTUnwrap(passed.communityCheck)
+        XCTAssertEqual(result.fromInstallLog, true)
+        XCTAssertTrue(result.recipe.isStaged)
+        XCTAssertTrue(CommunityCheck.isCurrent(passed))
+        let stages = engine.stageStore.stages(for: result.recipe)
+        XCTAssertEqual(stages.count, 1, "Its bottle stage is kept for submitting")
+        XCTAssertEqual(try engine.library.game(id: "steam").stage, result.recipe.stages?.first?.uses)
+        let issues = SubmissionPlan.stagedIssues(for: passed, recipe: result.recipe, stages: stages, check: check,
+                                                 repository: CommunityRepository(owner: "nullfx", name: "distiller-recipes", oauthClientID: "x"))
+        XCTAssertEqual(issues.filter { $0.severity == .error }.map(\.message), [])
 
         // A program run by hand in Steam's bottle: neither can be vouched for any more.
         _ = try? engine.run(program: "C:\\tools\\mod.exe", arguments: [], inBottle: bottle.id)

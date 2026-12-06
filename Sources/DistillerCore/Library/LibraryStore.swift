@@ -306,6 +306,10 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
     /// The player's recipe when the check started, to say what changed when it's out of
     /// date (`CommunityCheck.changes`). Checks before 1.2.4 don't have it.
     public var sourceRecipe: Recipe?
+    /// A launcher's game that passed from its install logs (`StagedCheck`) rather than a run
+    /// in a fresh bottle: its launcher was set up from its stage, its launcher installed it,
+    /// and it ran. `recipe` is its staged recipe (`DistillerEngine.stagedRecipe`).
+    public var fromInstallLog: Bool?
 
     enum CodingKeys: String, CodingKey {
         case recipe, wine, graphics, captures
@@ -313,6 +317,7 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
         case sharedCaptures = "shared_captures"
         case automaticCaptures = "automatic_captures"
         case sourceRecipe = "source_recipe"
+        case fromInstallLog = "from_install_log"
         case checkedAt = "checked_at"
         case sourceFingerprint = "source_fingerprint"
         case installerSHA256 = "installer_sha256"
