@@ -145,6 +145,13 @@ public struct IndexRecipe: Codable, Equatable, Sendable, Identifiable {
         case graphicsVersion = "graphics_version"
     }
 
+    /// For a game a launcher installs: the launcher it runs in ("Steam"), from its bottle stage.
+    public var launcherName: String? {
+        guard let slug = stages?.first?.launcherSlug, !slug.isEmpty else { return nil }
+        let known = LauncherKind.allCases.first { $0.stageLauncher.slug == slug }
+        return known?.displayName ?? slug.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
     /// "Wine Staging 11.21 + DXVK + MoltenVK 1.10.3": the stack it names.
     public var stackLabel: String {
         let wine = [runnerSource ?? runnerFamily, runnerVersion].compactMap { $0 }.joined(separator: " ")
@@ -155,7 +162,7 @@ public struct IndexRecipe: Codable, Equatable, Sendable, Identifiable {
     /// A heading for lists: its stack, its variant number after the first, and its name when it
     /// says more than the game's title.
     public func heading(gameTitle: String) -> String {
-        var parts = [stackLabel]
+        var parts = [launcherName.map { "\($0) · \(stackLabel)" } ?? stackLabel]
         if let variant, variant > 1 { parts.append("variant \(variant)") }
         if let name, !name.isEmpty, name != gameTitle { parts.append(name) }
         return parts.joined(separator: " · ")

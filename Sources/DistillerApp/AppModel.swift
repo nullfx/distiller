@@ -512,7 +512,7 @@ final class AppModel {
     func reportURL(for game: Game, draft: ReportDraft) -> URL? {
         guard let engine, let community else { return nil }
         return community.reportURL(
-            gameSlug: game.recipe.game.slug, recipeID: game.recipe.id, hardware: engine.hardware,
+            gameSlug: game.recipe.game.slug, recipeID: asShared(game).recipe.id, hardware: engine.hardware,
             stars: draft.stars, crashed: draft.crashed,
             wineVersion: draft.wineVersion, graphicsVersion: draft.graphicsVersion, notes: draft.notes
         )
@@ -522,7 +522,7 @@ final class AppModel {
     func fileReport(for game: Game, draft: ReportDraft) async throws -> URL {
         guard let engine, let token = tokenStore.load() else { throw GitHubError.notSignedIn }
         return try await RecipeSubmitter(repository: repository, token: token)
-            .fileReport(draft, gameSlug: game.recipe.game.slug, recipeID: game.recipe.id, gameTitle: game.title, hardware: engine.hardware)
+            .fileReport(draft, gameSlug: game.recipe.game.slug, recipeID: asShared(game).recipe.id, gameTitle: game.title, hardware: engine.hardware)
     }
 
     // MARK: Helpers

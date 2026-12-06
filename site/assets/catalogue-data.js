@@ -257,10 +257,21 @@ export function stackLabel(recipe) {
   return `${wine} + ${layer}`;
 }
 
-/** A recipe's heading: its stack, its variant number after the first, and its name when it
- *  says more than the game's title. */
+const LAUNCHER_NAMES = { steam: "Steam", "battle-net": "Battle.net" };
+
+/** For a game a launcher installs: the launcher it runs in ("Steam"), from its bottle stage
+ *  (`stages[0].uses` is "<launcher slug>/<stage id>"). Null otherwise. */
+export function launcherName(recipe) {
+  const slug = String(recipe?.stages?.[0]?.uses ?? "").split("/")[0];
+  if (!slug) return null;
+  return LAUNCHER_NAMES[slug] ?? slug.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+}
+
+/** A recipe's heading: its launcher (for a game a launcher installs), its stack, its variant
+ *  number after the first, and its name when it says more than the game's title. */
 export function recipeHeading(recipe, gameTitle) {
-  const parts = [stackLabel(recipe)];
+  const launcher = launcherName(recipe);
+  const parts = [launcher ? `${launcher} · ${stackLabel(recipe)}` : stackLabel(recipe)];
   if (recipe?.variant > 1) parts.push(`variant ${recipe.variant}`);
   if (recipe?.name && recipe.name !== gameTitle) parts.push(recipe.name);
   return parts.join(" · ");

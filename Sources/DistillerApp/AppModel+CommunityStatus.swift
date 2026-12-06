@@ -11,8 +11,19 @@ extension AppModel {
         return CommunityMatch.status(of: game, in: index, published: published)
     }
 
+    /// The game as the catalogue knows it: a launcher's game by its staged recipe (its
+    /// configuration through its launcher's stage), anything else as it is.
+    func asShared(_ game: Game) -> Game {
+        guard game.launchedBy != nil, let engine, let staged = try? engine.stagedRecipe(for: game) else { return game }
+        var shared = game
+        shared.recipe = staged.recipe
+        shared.communityCheck = nil
+        return shared
+    }
+
     /// Which published recipe a report on the game would be about (`CommunityMatch.reportTarget`).
     func reportTarget(for game: Game) -> ReportTarget {
+        let game = asShared(game)
         let published = index
             .flatMap { CommunityMatch.indexRecipe(for: game, in: $0) }
             .flatMap { publishedRecipes[$0.path] }
@@ -49,7 +60,7 @@ extension AppModel {
         // Every game: built ones for their status, installed ones to tell whether a report on
         // them is about the published recipe.
         for game in games {
-            if let entry = CommunityMatch.indexRecipe(for: game, in: index), !publishedRecipeFetches.contains(entry.path) {
+            if let entry = CommunityMatch.indexRecipe(for: asShared(game), in: index), !publishedRecipeFetches.contains(entry.path) {
                 wanted[entry.path] = entry
             }
         }
