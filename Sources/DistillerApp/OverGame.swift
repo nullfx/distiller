@@ -22,10 +22,12 @@ enum OverGame {
 
     /// Puts `panel` over games and keeps it there while it's shown.
     static func place(_ panel: NSPanel) {
-        panel.level = level
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // isFloatingPanel sets the level to .floating (3), below a full-screen game (Wine puts
+        // those at 27): set it first, then the level.
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.level = level
         panels.removeAll { $0.panel == nil || $0.panel === panel }
         panels.append(Weak(panel))
         updateActivationPolicy()
@@ -39,6 +41,7 @@ enum OverGame {
         panels.removeAll { $0.panel == nil }
         for entry in panels {
             guard let panel = entry.panel, panel.isVisible, !panel.isMiniaturized else { continue }
+            if panel.level != level { panel.level = level }
             panel.orderFrontRegardless()
         }
         updateActivationPolicy()
