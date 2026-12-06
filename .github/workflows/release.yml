@@ -1,6 +1,6 @@
 name: Release
 
-# Builds Distiller.app, signs it with the maintainer's Developer ID, notarizes and staples it,
+# Runs the tests and the code scan (test.yml, codeql.yml), then, if both pass, builds Distiller.app, signs it with the maintainer's Developer ID, notarizes and staples it,
 # packs it in a signed and notarized disk image, and publishes a GitHub Release.
 #
 #   Run it by hand: Actions ▸ Release ▸ Run workflow, on main. It releases the current
@@ -57,6 +57,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The tests and the code scan run first, beside the plan; nothing is signed or published
+  # unless both pass.
+  test:
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
+  codeql:
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+
   # Works out the version and whether there's anything to release, without the secrets.
   plan:
     runs-on: ubuntu-latest
@@ -127,7 +141,7 @@ jobs:
           echo "::notice::$([[ "$DRY_RUN" == "true" ]] && echo "Dry run of $full" || echo "Releasing $next as v$next")"
 
   release:
-    needs: plan
+    needs: [plan, test, codeql]
     if: needs.plan.outputs.release == 'true'
     runs-on: macos-15
     timeout-minutes: 60

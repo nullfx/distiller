@@ -1,11 +1,13 @@
 name: Test
 
-# Builds the package and runs the unit tests on every pull request and on main.
-# The ruleset on main requires this workflow's "test" job to pass.
+# Builds the package and runs the unit tests: on every pull request (the ruleset on main
+# requires this workflow's "test" job to pass before merging), by hand (Actions ▸ Test ▸ Run
+# workflow), and before every release (Release calls it). Not again after merging: the pull
+# request already ran it on the same changes.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
