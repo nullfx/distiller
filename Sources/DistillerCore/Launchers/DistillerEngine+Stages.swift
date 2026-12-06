@@ -113,19 +113,12 @@ extension DistillerEngine {
         let bottle = try bottleStage(for: launcher)
         var stages = [bottle.ref: bottle]
         var uses = [StageUse(uses: bottle.ref, with: StageUse.Inputs(id: link.kind.stageGameID(link.gameID)))]
-        // Launch stages it was added with, and their part of the arguments.
-        var options: [String]
-        switch link.kind {
-        case .steam: options = Self.steamOptions(appID: link.gameID, in: game.recipe.launch?.args)
-        case .battlenet: options = []
-        }
-        for use in (game.recipe.stages ?? []).dropFirst() {
-            guard let stage = stageStore.stage(use.uses), stage.kind == .launch else { continue }
+        let split = launchStages(of: game)
+        for (use, stage) in split.stages {
             stages[stage.ref] = stage
             uses.append(use)
-            let added = use.with?.skip == true ? (stage.skipArgs ?? []) : (stage.args ?? [])
-            if !added.isEmpty, options.starts(with: added) { options.removeFirst(added.count) }
         }
+        let options = split.options
         var recipe = game.recipe
         recipe.stages = uses
         recipe.game = GameInfo(title: game.title, slug: game.recipe.game.slug)
@@ -144,6 +137,61 @@ extension DistillerEngine {
             recipe.id = ConfigurationID.make(recipe, stages: stages)
         }
         return (recipe, stages)
+    }
+
+    /// A launcher game's own launch stages (a launcher it comes with), from the library's
+    /// store, and the player's own launch options: its launch arguments without the
+    /// launcher's part (`-applaunch <id>`) and the launch stages' (which follow it).
+    public func launchStages(of game: Game) -> (stages: [(use: StageUse, stage: Stage)], options: [String]) {
+        guard let link = game.launchedBy else { return ([], game.recipe.launch?.args ?? []) }
+        var options: [String]
+        switch link.kind {
+        case .steam: options = Self.steamOptions(appID: link.gameID, in: game.recipe.launch?.args)
+        case .battlenet: options = []
+        }
+        var found: [(use: StageUse, stage: Stage)] = []
+        for use in (game.recipe.stages ?? []).dropFirst() {
+            guard let stage = stageStore.stage(use.uses), stage.kind == .launch else { continue }
+            found.append((use, stage))
+            let added = use.with?.skip == true ? (stage.skipArgs ?? []) : (stage.args ?? [])
+            if !added.isEmpty, options.starts(with: added) { options.removeFirst(added.count) }
+        }
+        return (found, options)
+    }
+
+    /// Sets the launchers a launcher's game runs through after its own (such as the launcher
+    /// a game comes with, started by Steam), and the player's own launch options. Their
+    /// arguments go after the launcher's, in order: each stage's, or its skip arguments.
+    @discardableResult
+    public func setLaunchStages(_ chain: [(stage: Stage, skip: Bool)], options: [String]? = nil, for game: Game) throws -> Game {
+        guard let link = game.launchedBy, let launcher = try? library.game(id: link.launcherID) else {
+            throw DistillerError.setupFailed("\(game.title) isn't a game a launcher in the library installed.")
+        }
+        for (stage, skip) in chain {
+            guard stage.kind == .launch else { throw DistillerError.invalidRecipe("\(stage.launcher.title) defines a bottle; only a launcher inside the game's bottle can follow \(link.kind.displayName).") }
+            if skip, stage.skipArgs == nil { throw DistillerError.invalidRecipe("\(stage.launcher.title) has no arguments to skip it with.") }
+            try stageStore.save(stage)
+        }
+        var updated = (try? library.game(id: game.id)) ?? game
+        let own = options ?? launchStages(of: updated).options
+        let bottle = try bottleStage(for: launcher)
+        let stageArgs = chain.flatMap { $0.skip ? ($0.stage.skipArgs ?? []) : ($0.stage.args ?? []) }
+        updated.recipe.stages = chain.isEmpty ? nil
+            : [StageUse(uses: bottle.ref, with: StageUse.Inputs(id: link.kind.stageGameID(link.gameID)))]
+              + chain.map { StageUse(uses: $0.stage.ref, with: $0.skip ? StageUse.Inputs(skip: true) : nil) }
+        let args = Self.launchArguments(kind: link.kind, gameID: link.gameID, recipeArgs: stageArgs + own)
+        if updated.recipe.launch == nil { updated.recipe.launch = LaunchSpec(exe: launcher.recipe.launch?.exe ?? "") }
+        updated.recipe.launch?.args = args.isEmpty ? nil : args
+        updated.recipe.schema = max(Recipe.baseSchema, updated.recipe.requiredSchema)
+        updated.recipe = ConfigurationID.assigned(updated.recipe)
+        try library.upsert(updated)
+        return updated
+    }
+
+    /// The game's folder on the Mac, where its launcher installed it.
+    public func installFolderURL(of game: Game) -> URL? {
+        guard let folder = installFolder(of: game), let bottle = try? bottles.bottle(id: game.bottleID) else { return nil }
+        return try? BottlePath.resolve(folder, in: bottles.root(of: bottle))
     }
 
     /// The folder a launcher installed the game to (Windows path ending in `\`): as linked, or

@@ -132,4 +132,38 @@ final class LauncherStageTests: XCTestCase {
         // Shared again, it's the same configuration.
         XCTAssertEqual(try engine.stagedRecipe(for: entry).recipe.id, recipe.id)
     }
+
+    func testAGamesOwnLauncherIsALaunchStage() async throws {
+        try installGame("1086940", name: "Baldur's Gate 3", folder: "Baldurs Gate 3", program: "bin/bg3.exe")
+        engine.syncLauncherGames()
+        var game = try XCTUnwrap(engine.library.load().first { $0.launchedBy?.gameID == "1086940" })
+        game.recipe.launch?.args = ["-applaunch", "1086940", "-dx11"]
+        try engine.library.upsert(game)
+        let larian = try Stage(kind: .launch, launcher: Stage.Launcher(title: "Larian Launcher", slug: "larian-launcher"),
+                               program: "Launcher/LariLauncher.exe", skipArgs: ["--skip-launcher"]).identified()
+
+        game = try engine.setLaunchStages([(larian, true)], for: game)
+        XCTAssertEqual(game.recipe.launch?.args, ["-applaunch", "1086940", "--skip-launcher", "-dx11"], "Steam's, then the skip, then the player's")
+        XCTAssertEqual(game.recipe.stages?.count, 2)
+        XCTAssertEqual(engine.launchStages(of: game).options, ["-dx11"])
+
+        let (shared, stages) = try engine.stagedRecipe(for: game)
+        XCTAssertEqual(shared.stages?.map(\.uses), [shared.stages![0].uses, larian.ref])
+        XCTAssertEqual(shared.stages?[1].with?.skip, true)
+        XCTAssertEqual(shared.launch?.args, ["-dx11"], "Only the player's own")
+        XCTAssertEqual(StagedRecipe.launchArguments(shared, stages: stages), ["-applaunch", "1086940", "--skip-launcher", "-dx11"])
+
+        // Saving the player's options in the workshop keeps the launcher's part.
+        var edited = game.recipe
+        edited.launch?.args = ["-dx12"]
+        let saved = try await engine.updateRecipe(edited, for: game)
+        XCTAssertEqual(saved.recipe.launch?.args, ["-applaunch", "1086940", "--skip-launcher", "-dx12"])
+
+        // Not skipped, and then without it.
+        game = try engine.setLaunchStages([(larian, false)], for: saved)
+        XCTAssertEqual(game.recipe.launch?.args, ["-applaunch", "1086940", "-dx12"])
+        game = try engine.setLaunchStages([], for: game)
+        XCTAssertNil(game.recipe.stages)
+        XCTAssertNotEqual(try engine.stagedRecipe(for: game).recipe.id, shared.id, "Another chain, another configuration")
+    }
 }

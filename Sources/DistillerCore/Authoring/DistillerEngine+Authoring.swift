@@ -65,8 +65,13 @@ extension DistillerEngine {
                 throw DistillerError.setupFailed("\(game.title)'s \(link.kind.displayName) is no longer in the library.")
             }
             recipe = Self.aligned(recipe, with: launcher.recipe)
-            // The launcher's own arguments always come first (Battle.net takes no others).
-            let args = Self.launchArguments(kind: link.kind, gameID: link.gameID, recipeArgs: recipe.launch?.args)
+            // The launcher's own arguments always come first (Battle.net takes no others), then
+            // those of the launchers it runs through (`setLaunchStages`), then the player's.
+            let current = launchStages(of: (try? library.game(id: game.id)) ?? game)
+            let stageArgs = current.stages.flatMap { $0.use.with?.skip == true ? ($0.stage.skipArgs ?? []) : ($0.stage.args ?? []) }
+            var own = link.kind == .steam ? Self.steamOptions(appID: link.gameID, in: recipe.launch?.args) : []
+            if !stageArgs.isEmpty, own.starts(with: stageArgs) { own.removeFirst(stageArgs.count) }
+            let args = Self.launchArguments(kind: link.kind, gameID: link.gameID, recipeArgs: stageArgs + own)
             recipe.launch?.args = args
             try RecipeLoader.validate(recipe)
             var updated = (try? library.game(id: game.id)) ?? game

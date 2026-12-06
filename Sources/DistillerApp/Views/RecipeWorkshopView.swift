@@ -114,6 +114,7 @@ struct RecipeWorkshopView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            LaunchStagesSection(game: game)
             Section {
                 Text("The Wine build, graphics layer, Windows version, winetricks components and other settings belong to \(launcherName)'s bottle, so \(launcherName) and all its games share them. Change them in \(launcherName)'s recipe.")
                     .foregroundStyle(.secondary)
@@ -390,7 +391,8 @@ struct RecipeWorkshopView: View {
         if let link = game.launchedBy {
             // The launcher's own arguments (-applaunch <id>, --exec) aren't the player's to edit;
             // Distiller always adds them.
-            let args = link.kind == .steam ? DistillerEngine.steamOptions(appID: link.gameID, in: recipe.launch?.args) : []
+            // Nor are the arguments of the launchers it runs through (Runs through, below).
+            let args = link.kind == .steam ? (model.engine?.launchStages(of: game).options ?? DistillerEngine.steamOptions(appID: link.gameID, in: recipe.launch?.args)) : []
             settings.argumentsText = RecipeSettings.joinArguments(args)
         }
         title = recipe.game.title

@@ -47,7 +47,7 @@ public enum RecipeLoader {
             throw DistillerError.unsupportedSchema(recipe.schema)
         }
         guard recipe.schema >= recipe.requiredSchema else {
-            throw DistillerError.invalidRecipe("it uses something newer than schema \(recipe.schema) (a publisher's signature, an installer from a download page, or a user_download step), which needs schema: \(recipe.requiredSchema).")
+            throw DistillerError.invalidRecipe("it uses something newer than schema \(recipe.schema) (launcher stages, a target, a pinned graphics version, a publisher's signature, an installer from a download page, or a user_download step), which needs schema: \(recipe.requiredSchema).")
         }
         guard RecipePolicy.isValidSlug(recipe.id) else {
             throw DistillerError.invalidRecipe("id \"\(recipe.id)\" must be 2–64 lowercase letters, digits or hyphens.")

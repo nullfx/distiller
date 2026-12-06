@@ -227,6 +227,7 @@ extension DistillerEngine {
     static func aligned(_ recipe: Recipe, with launcher: Recipe) -> Recipe {
         var result = recipe
         result.schema = launcher.schema
+        result.schema = max(result.schema, result.requiredSchema)
         result.stack = launcher.stack
         result.prefix = launcher.prefix
         // A staged recipe's own environment (and its launch stages') stays, after the launcher's.

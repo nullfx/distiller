@@ -33,6 +33,17 @@ extension AppModel {
         reload()
     }
 
+    /// Sets the launchers a launcher's game runs through after its own (`LaunchStagesSection`).
+    func setLaunchStages(_ chain: [(stage: Stage, skip: Bool)], for game: Game) {
+        guard let engine else { return }
+        do {
+            try engine.setLaunchStages(chain, for: game)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     private func confirmLauncherSetup(_ bottle: Stage, for recipe: Recipe) -> Bool {
         let stack = bottle.stack.map { "\($0.runner.source ?? $0.runner.family) \($0.runner.version ?? "") with \($0.graphics.displayName)" } ?? ""
         let alert = NSAlert()
