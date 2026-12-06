@@ -111,7 +111,8 @@ extension DistillerEngine {
                     sync.relinked.append(relinked)
                     continue
                 }
-                let game = Game(id: id, title: item.name, bottleID: launcher.bottleID, recipe: recipe, launchedBy: link)
+                var game = Game(id: id, title: item.name, bottleID: launcher.bottleID, recipe: recipe, launchedBy: link)
+                game.log(InstallLog.Event(action: .installedByLauncher))
                 try? library.upsert(game)
                 refreshIcon(for: game)
                 games.append(game)

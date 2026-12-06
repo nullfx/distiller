@@ -365,9 +365,37 @@ struct InstallCommand: AsyncParsableCommand {
     @Flag(help: "Don't ask before downloading a source labelled as including Apple's D3DMetal.")
     var yes = false
 
+    /// A game a launcher installs: through the launcher its bottle stage describes. Stages
+    /// come from the library's store, else from the community repository.
+    func installStaged(_ loaded: Recipe, engine: DistillerEngine) async throws {
+        let community = CommunityClient(paths: engine.paths)
+        let stages = try await community.stages(for: loaded, store: engine.stageStore)
+        switch try engine.installStagedRecipe(loaded, stages: stages) {
+        case .alreadyInstalled(let game):
+            print("\(game.title) is already installed; its entry (\(game.id)) now has this recipe's options. Start it with: distiller launch \(game.id)")
+        case .requested(let launcher):
+            print("Asked \(launcher.title) to install \(loaded.game.title). Confirm in its window; once it has finished, it's in your library under \(launcher.title) (distiller games).")
+        case .installInLauncher(let launcher):
+            print("Install \(loaded.game.title) in \(launcher.title); it appears under it (distiller games) with this recipe's options.")
+        case .needsLauncher(let bottle):
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(bottle.launcher.slug)-\(bottle.id).yaml")
+            try RecipeLoader.encode(bottle.launcherRecipe()).write(to: file, atomically: true, encoding: .utf8)
+            print("""
+                \(loaded.game.title) runs in a \(bottle.launcher.title) set up as stage \(bottle.ref), which isn't in your library.
+                Set it up first, sign in, then run this again:
+                  distiller install \(file.path)
+                """)
+            throw ExitCode.failure
+        }
+    }
+
     func run() async throws {
         let engine = try makeEngine()
         let loaded = try RecipeLoader.load(from: URL(fileURLWithPath: recipe))
+        if loaded.isStaged {
+            try await installStaged(loaded, engine: engine)
+            return
+        }
         if SteamLibrary.gameAppID(in: loaded) == nil {
             try await prepareComponents(for: loaded, engine: engine, confirmed: yes)
         }

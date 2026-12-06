@@ -12,10 +12,49 @@ public struct CommunityIndex: Codable, Equatable, Sendable {
     public var generatedAt: String
     public var repository: String
     public var games: [IndexGame]
+    /// The launcher stages the listed recipes use (1.3).
+    public var stages: [IndexStage]?
 
     enum CodingKeys: String, CodingKey {
-        case schema, repository, games
+        case schema, repository, games, stages
         case generatedAt = "generated_at"
+    }
+
+    public func stage(_ ref: String) -> IndexStage? { stages?.first { $0.ref == ref } }
+}
+
+/// A launcher stage as the index lists it: who the launcher is, its kind, and for a bottle
+/// stage its Wine and graphics; the games whose recipes use it.
+public struct IndexStage: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    /// `<launcher slug>/<stage id>`, as recipes name it.
+    public var ref: String
+    public var kind: Stage.Kind
+    public var launcher: Stage.Launcher
+    public var path: String
+    public var name: String?
+    public var graphics: String?
+    public var runnerFamily: String?
+    public var runnerSource: String?
+    public var runnerVersion: String?
+    public var graphicsVersion: String?
+    public var winetricks: [String]?
+    public var games: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, ref, kind, launcher, path, name, graphics, winetricks, games
+        case runnerFamily = "runner_family"
+        case runnerSource = "runner_source"
+        case runnerVersion = "runner_version"
+        case graphicsVersion = "graphics_version"
+    }
+
+    /// "Steam · Sikarugir 10.0_8 + D3DMetal" for a bottle stage; the launcher for a launch stage.
+    public var label: String {
+        guard kind == .bottle, let graphics else { return launcher.title }
+        let wine = [runnerSource ?? runnerFamily, runnerVersion].compactMap { $0 }.joined(separator: " ")
+        let layer = [GraphicsBackend(rawValue: graphics)?.displayName ?? graphics, graphicsVersion].compactMap { $0 }.joined(separator: " ")
+        return "\(launcher.title) · \(wine) + \(layer)"
     }
 }
 
@@ -93,9 +132,11 @@ public struct IndexRecipe: Codable, Equatable, Sendable, Identifiable {
     /// the index: "media/<slug>/<recipe-id>/1.jpg".
     public var screenshots: [String]?
     public var cover: String? { screenshots?.first }
+    /// For a game a launcher installs (1.3): the stages it runs through, bottle stage first.
+    public var stages: [StageUse]?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, path, graphics, summary, screenshots, configuration, variant, revision, winetricks, target
+        case id, name, path, graphics, summary, screenshots, configuration, variant, revision, winetricks, target, stages
         case runnerFamily = "runner_family"
         case forkedFrom = "forked_from"
         case byHardware = "by_hardware"

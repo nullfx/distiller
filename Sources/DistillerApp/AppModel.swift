@@ -266,6 +266,11 @@ final class AppModel {
     /// Installs a recipe into the player's library, or into `target` (a review workspace).
     func install(_ recipe: Recipe, into target: DistillerEngine? = nil) async throws {
         guard let engine = target ?? self.engine else { return }
+        // A game a launcher installs: through the launcher its bottle stage describes.
+        if target == nil, recipe.isStaged {
+            try await installStaged(recipe, engine: engine)
+            return
+        }
         // A Steam game's recipe: Steam installs it next to itself.
         if target == nil, SteamLibrary.gameAppID(in: recipe) != nil {
             switch try engine.installSteamGame(recipe) {

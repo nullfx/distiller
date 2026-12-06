@@ -96,6 +96,32 @@ public final class CommunityClient: @unchecked Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// A launcher stage, exactly as published (`stages/<launcher slug>/<stage id>.yaml`), and
+    /// its file's text (kept as it is in the library's `StageStore`).
+    public func fetchStage(_ ref: String) async throws -> (stage: Stage, yaml: String) {
+        let use = StageUse(uses: ref)
+        guard use.isWellFormed else { throw DistillerError.invalidRecipe("the recipe names an unexpected stage, \(ref).") }
+        let url = repository.rawBaseURL.appendingPathComponent("stages/\(ref).yaml")
+        let (data, response) = try await session.data(for: Self.fresh(url))
+        try Self.checkStatus(response, url: url)
+        let yaml = String(decoding: data, as: UTF8.self)
+        let stage = try StagedRecipe.decodeStage(yaml: yaml)
+        guard stage.ref == ref else { throw DistillerError.invalidRecipe("stage \(ref) says it's \(stage.ref).") }
+        return (stage, yaml)
+    }
+
+    /// Every stage `recipe` uses, by `<slug>/<id>`: from `store` when it has them, else
+    /// downloaded (and kept there).
+    public func stages(for recipe: Recipe, store: StageStore) async throws -> [String: Stage] {
+        var stages = store.stages(for: recipe)
+        for use in recipe.stages ?? [] where stages[use.uses] == nil {
+            let (stage, yaml) = try await fetchStage(use.uses)
+            try store.save(stage, yaml: yaml)
+            stages[use.uses] = stage
+        }
+        return stages
+    }
+
     /// A game's detail file (`games/<slug>.json`): its recipes' content and reports.
     public func fetchDetail(for game: IndexGame) async throws -> CommunityGameDetail {
         let path = game.detail ?? "games/\(game.slug).json"

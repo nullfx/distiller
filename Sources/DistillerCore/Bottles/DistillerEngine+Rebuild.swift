@@ -93,6 +93,7 @@ extension DistillerEngine {
         var updated = (try? library.game(id: game.id)) ?? game
         updated.bottleID = fresh.id
         updated.rebuild = Game.Rebuild(previousBottleID: old.id, rebuiltAt: Date())
+        updated.log(InstallLog.Event(action: .rebuilt, setup: InstallLog.setupFingerprint(updated.recipe), publicInstaller: InstallLog.isPublic(updated.recipe)))
         try library.upsert(updated)
         alignLauncherGames(of: updated)
         // The editable copy of the recipe lives next to the bottle.

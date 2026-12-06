@@ -49,7 +49,7 @@ extension DistillerEngine {
         if let request {
             try request(launcher, clientExe, appID)
         } else {
-            _ = try run(program: clientExe, arguments: ["steam://install/\(appID)"], inBottle: launcher.bottleID)
+            _ = try run(program: clientExe, arguments: ["steam://install/\(appID)"], inBottle: launcher.bottleID, logged: false)
         }
         return .requested(appID: appID, launcher: launcher)
     }

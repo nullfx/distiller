@@ -201,8 +201,42 @@ extension DistillerEngine {
         if let request {
             try request(launcher, program, arguments)
         } else {
-            _ = try run(program: program, arguments: arguments, inBottle: launcher.bottleID)
+            _ = try run(program: program, arguments: arguments, inBottle: launcher.bottleID, logged: false)
         }
         return .requested(launcher: launcher)
+    }
+}
+
+/// Whether a launcher's game can be shared without running the community check again: its
+/// launcher's bottle was set up from the bottle stage's recipe (public installer, nothing
+/// else run in it), the launcher installed the game, and the game has run with this setup.
+public struct StagedCheck: Equatable, Sendable {
+    /// The launcher's part: how its bottle got the way it is.
+    public var launcher: InstallLog.Provenance
+    /// The game's part: installed by its launcher, nothing else run since.
+    public var game: InstallLog.Provenance
+    /// When it last ran (through its launcher), if it has.
+    public var lastPlayed: Date?
+
+    /// Everything a check would prove is in the log: no check needed.
+    public var passes: Bool { launcher.isProven && game.isProven && lastPlayed != nil }
+
+    /// Why it doesn't pass, for the player.
+    public var problems: [String] {
+        var problems: [String] = []
+        if case .unknown(let why) = launcher { problems.append("The launcher can't be vouched for: \(why).") }
+        if case .unknown(let why) = game { problems.append("The game can't be vouched for: \(why).") }
+        if lastPlayed == nil { problems.append("The game hasn't been played with this setup yet.") }
+        return problems
+    }
+}
+
+extension DistillerEngine {
+    /// What the install logs say about sharing a launcher's game (`StagedCheck`).
+    public func stagedCheck(for game: Game) throws -> StagedCheck {
+        guard let link = game.launchedBy, let launcher = try? library.game(id: link.launcherID) else {
+            throw DistillerError.setupFailed("\(game.title) isn't a game a launcher in the library installed.")
+        }
+        return StagedCheck(launcher: launcher.provenance, game: game.provenance, lastPlayed: game.lastPlayedAt)
     }
 }

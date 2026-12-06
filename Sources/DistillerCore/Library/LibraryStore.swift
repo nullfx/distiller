@@ -30,6 +30,8 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
     /// For a launcher's own entry: the bottle stage (`<slug>/<id>`) it was set up from or last
     /// matched (`DistillerEngine.bottleStage(for:)`), so its games' recipes name it.
     public var stage: String?
+    /// How its bottle got the way it is (`InstallLog`), from 1.3.
+    public var installLog: InstallLog?
     /// Steam links as Distiller 1.1 stored them; read once into `launchedBy`.
     var legacySteam: LegacySteamLink?
 
@@ -100,6 +102,7 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
         case launchedBy = "launched_by"
         case launcherOptions = "launcher_options"
         case stage
+        case installLog = "install_log"
         case legacySteam = "steam"
         case installerChanged = "installer_changed"
         case communityCheck = "community_check"

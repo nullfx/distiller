@@ -85,6 +85,15 @@ extension DistillerEngine {
         if forceReconfigure || needsReconfigure(from: previous, to: recipe, overrides: updated.overrides) {
             try await reconfigure(updated, progress: progress)
         }
+        // Changed Wine or Windows settings are re-applied from the recipe, so the log vouches for
+        // the new setup as it did for the old. Changed install steps aren't run again: the
+        // bottle no longer is what the recipe would make, and the log says so.
+        if InstallLog.setupFingerprint(previous) != InstallLog.setupFingerprint(recipe),
+           previous.install == recipe.install, previous.game.installer == recipe.game.installer,
+           InstallLog.provenance(of: updated.installLog, recipe: previous).isProven {
+            updated.log(InstallLog.Event(action: .reconfigured, setup: InstallLog.setupFingerprint(recipe), publicInstaller: InstallLog.isPublic(recipe)))
+            try library.upsert(updated)
+        }
         return updated
     }
 
