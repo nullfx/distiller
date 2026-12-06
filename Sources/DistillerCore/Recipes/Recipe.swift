@@ -24,10 +24,11 @@ public enum CPUArch: String, Codable, CaseIterable, Sendable {
 /// A shareable, declarative description of how to install and run one game.
 /// The JSON Schema in the distiller-recipes repository is the reference for this format.
 public struct Recipe: Codable, Equatable, Sendable {
-    /// The newest recipe schema this version of Distiller reads.
-    public static let supportedSchema = 4
+    /// The newest recipe schema this version of Distiller reads: 5, which has launcher stages.
+    public static let supportedSchema = 5
     /// The schema of every recipe shared with the community: 4, which has configuration IDs
-    /// (`ConfigurationID`), `target` and `stack.graphics_version`.
+    /// (`ConfigurationID`), `target` and `stack.graphics_version`; 5 for a staged recipe
+    /// (`sharedSchemaVersion`), so Distiller 1.2 still reads every other one.
     public static let sharedSchema = 4
     /// The schema new recipes start at: 1, unless they use something newer (`requiredSchema`),
     /// so older versions of Distiller can still read them.
@@ -43,6 +44,11 @@ public struct Recipe: Codable, Equatable, Sendable {
     /// The Macs this configuration is built for (schema 4); nil for any Mac.
     public var target: RecipeTarget?
     public var game: GameInfo
+    /// The launcher stages a game a launcher installs runs through (schema 5), outermost first:
+    /// the first is the bottle stage whose bottle it shares. Such a recipe, as shared, has no
+    /// stack, prefix or install of its own (`stack` is `StackSpec.inherited` until
+    /// `StagedRecipe.resolved` fills them in from the bottle stage, as the library keeps it).
+    public var stages: [StageUse]?
     public var stack: StackSpec
     public var prefix: PrefixSpec?
     public var install: [InstallStep]?
@@ -51,9 +57,58 @@ public struct Recipe: Codable, Equatable, Sendable {
     public var overlays: [Overlay]?
 
     enum CodingKeys: String, CodingKey {
-        case schema, id, name, authors, notes, target, game, stack, prefix, install, env, launch, overlays
+        case schema, id, name, authors, notes, target, game, stages, stack, prefix, install, env, launch, overlays
         case forkedFrom = "forked_from"
     }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try container.decode(Int.self, forKey: .schema)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+        forkedFrom = try container.decodeIfPresent(String.self, forKey: .forkedFrom)
+        authors = try container.decodeIfPresent([String].self, forKey: .authors)
+        notes = try container.decodeIfPresent(String.self, forKey: .notes)
+        target = try container.decodeIfPresent(RecipeTarget.self, forKey: .target)
+        game = try container.decode(GameInfo.self, forKey: .game)
+        stages = try container.decodeIfPresent([StageUse].self, forKey: .stages)
+        // A staged recipe's stack is its bottle stage's.
+        if stages != nil, !container.contains(.stack) {
+            stack = .inherited
+        } else {
+            stack = try container.decode(StackSpec.self, forKey: .stack)
+        }
+        prefix = try container.decodeIfPresent(PrefixSpec.self, forKey: .prefix)
+        install = try container.decodeIfPresent([InstallStep].self, forKey: .install)
+        env = try container.decodeIfPresent([String: String].self, forKey: .env)
+        launch = try container.decodeIfPresent(LaunchSpec.self, forKey: .launch)
+        overlays = try container.decodeIfPresent([Overlay].self, forKey: .overlays)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schema, forKey: .schema)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(name, forKey: .name)
+        try container.encodeIfPresent(forkedFrom, forKey: .forkedFrom)
+        try container.encodeIfPresent(authors, forKey: .authors)
+        try container.encodeIfPresent(notes, forKey: .notes)
+        try container.encodeIfPresent(target, forKey: .target)
+        try container.encode(game, forKey: .game)
+        try container.encodeIfPresent(stages, forKey: .stages)
+        if stack != .inherited { try container.encode(stack, forKey: .stack) }
+        try container.encodeIfPresent(prefix, forKey: .prefix)
+        try container.encodeIfPresent(install, forKey: .install)
+        try container.encodeIfPresent(env, forKey: .env)
+        try container.encodeIfPresent(launch, forKey: .launch)
+        try container.encodeIfPresent(overlays, forKey: .overlays)
+    }
+
+    /// The schema it's shared with: 5 if it has stages, else `sharedSchema`.
+    public var sharedSchemaVersion: Int { isStaged ? 5 : Recipe.sharedSchema }
+
+    /// Whether the recipe runs through launcher stages (schema 5).
+    public var isStaged: Bool { !(stages ?? []).isEmpty }
 
     public init(
         schema: Int = Recipe.baseSchema,
@@ -64,6 +119,7 @@ public struct Recipe: Codable, Equatable, Sendable {
         notes: String? = nil,
         target: RecipeTarget? = nil,
         game: GameInfo,
+        stages: [StageUse]? = nil,
         stack: StackSpec,
         prefix: PrefixSpec? = nil,
         install: [InstallStep]? = nil,
@@ -79,6 +135,7 @@ public struct Recipe: Codable, Equatable, Sendable {
         self.notes = notes
         self.target = target
         self.game = game
+        self.stages = stages
         self.stack = stack
         self.prefix = prefix
         self.install = install
@@ -174,6 +231,9 @@ public struct StackSpec: Codable, Equatable, Hashable, Sendable {
         self.graphicsVersion = graphicsVersion
         self.sync = sync
     }
+
+    /// The stack of a staged recipe as shared: its bottle stage's, which isn't in the file.
+    public static let inherited = StackSpec(runner: RunnerRequirement(family: "inherited"), graphics: .wined3d)
 }
 
 /// The Macs a configuration is built for (schema 4). Every field is optional; a Mac matches
@@ -308,20 +368,40 @@ public enum RegistryValue: Codable, Equatable, Sendable {
 }
 
 public struct LaunchSpec: Codable, Equatable, Sendable {
-    /// A Windows path such as `C:\Games\Example\Game.exe`.
+    /// A Windows path such as `C:\Games\Example\Game.exe`. Empty in a staged recipe as
+    /// shared (its launcher starts the game); in the library, the launcher's program.
     public var exe: String
     public var args: [String]?
     public var workingDir: String?
+    /// Schema 5: the game's own program, in the folder its launcher installed it to.
+    public var program: String?
 
     enum CodingKeys: String, CodingKey {
-        case exe, args
+        case exe, args, program
         case workingDir = "working_dir"
     }
 
-    public init(exe: String, args: [String]? = nil, workingDir: String? = nil) {
+    public init(exe: String, args: [String]? = nil, workingDir: String? = nil, program: String? = nil) {
         self.exe = exe
         self.args = args
         self.workingDir = workingDir
+        self.program = program
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        program = try container.decodeIfPresent(String.self, forKey: .program)
+        exe = try program == nil ? container.decode(String.self, forKey: .exe) : container.decodeIfPresent(String.self, forKey: .exe) ?? ""
+        args = try container.decodeIfPresent([String].self, forKey: .args)
+        workingDir = try container.decodeIfPresent(String.self, forKey: .workingDir)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if !exe.isEmpty { try container.encode(exe, forKey: .exe) }
+        try container.encodeIfPresent(args, forKey: .args)
+        try container.encodeIfPresent(workingDir, forKey: .workingDir)
+        try container.encodeIfPresent(program, forKey: .program)
     }
 }
 
@@ -452,6 +532,7 @@ extension Recipe {
     /// and a signer (either may pass), 2 if anything is verified by a publisher's signature (a
     /// `signer` download, or an installer that `updates`), else 1.
     public var requiredSchema: Int {
+        if isStaged { return 5 }
         if target != nil || stack.graphicsVersion != nil { return 4 }
         let both = (install ?? []).contains { step in
             switch step {

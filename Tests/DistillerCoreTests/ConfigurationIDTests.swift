@@ -8,14 +8,23 @@ final class ConfigurationIDTests: XCTestCase {
     struct Vectors: Decodable {
         struct Case: Decodable {
             var recipe: [String: AnyJSON]
+            var stages: [String: AnyJSON]?
             var seed: String
             var id: String
             var longID: String
-            enum CodingKeys: String, CodingKey { case recipe, seed, id, longID = "long_id" }
+            enum CodingKeys: String, CodingKey { case recipe, stages, seed, id, longID = "long_id" }
+        }
+        struct StageCase: Decodable {
+            var stage: AnyJSON
+            var canonical: String
+            var id: String
+            var longID: String
+            enum CodingKeys: String, CodingKey { case stage, canonical, id, longID = "long_id" }
         }
         var seedVersion: Int
         var cases: [Case]
-        enum CodingKeys: String, CodingKey { case seedVersion = "seed_version", cases }
+        var stages: [StageCase]
+        enum CodingKeys: String, CodingKey { case seedVersion = "seed_version", cases, stages }
     }
 
     /// A vector's partial recipe as a full one (the seed reads none of the added fields).
@@ -24,7 +33,7 @@ final class ConfigurationIDTests: XCTestCase {
         var game = object["game"] as? [String: Any] ?? [:]
         game["title"] = "Title"
         object["game"] = game
-        object["schema"] = 4
+        object["schema"] = object["stages"] == nil ? 4 : 5
         object["id"] = "placeholder"
         return try JSONDecoder().decode(Recipe.self, from: JSONSerialization.data(withJSONObject: object))
     }
@@ -33,12 +42,33 @@ final class ConfigurationIDTests: XCTestCase {
         let vectors = try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: fixtureURL("configuration-id-vectors", "json")))
         XCTAssertEqual(vectors.seedVersion, ConfigurationID.seedVersion)
         XCTAssertGreaterThanOrEqual(vectors.cases.count, 5)
+        XCTAssertTrue(vectors.cases.contains { $0.stages != nil }, "A staged configuration")
         for item in vectors.cases {
             let recipe = try recipe(item.recipe)
-            XCTAssertEqual(ConfigurationID.seed(recipe), item.seed)
-            XCTAssertEqual(ConfigurationID.make(recipe), item.id)
-            XCTAssertEqual(ConfigurationID.make(recipe, length: ConfigurationID.longLength), item.longID)
+            let stages = try item.stages?.mapValues { try stage($0) }
+            XCTAssertEqual(ConfigurationID.seed(recipe, stages: stages), item.seed)
+            XCTAssertEqual(ConfigurationID.make(recipe, stages: stages), item.id)
+            XCTAssertEqual(ConfigurationID.make(recipe, length: ConfigurationID.longLength, stages: stages), item.longID)
+            if let stages {
+                // As the library keeps it, the recipe has its bottle stage's settings and needs nothing else.
+                let resolved = try StagedRecipe.resolved(recipe, stages: stages)
+                XCTAssertEqual(ConfigurationID.make(resolved), item.id)
+                XCTAssertEqual(StagedRecipe.shared(resolved).stack, .inherited)
+            }
         }
+        XCTAssertEqual(vectors.stages.count, 2)
+        for item in vectors.stages {
+            let stage = try stage(item.stage)
+            XCTAssertEqual(try StageID.canonicalContent(stage), item.canonical)
+            XCTAssertEqual(try StageID.make(stage), item.id)
+            XCTAssertEqual(try StageID.make(stage, length: ConfigurationID.longLength), item.longID)
+        }
+    }
+
+    func stage(_ json: AnyJSON) throws -> Stage {
+        var object = json.value as? [String: Any] ?? [:]
+        if object["id"] == nil { object["id"] = "placeholder" }
+        return try JSONDecoder().decode(Stage.self, from: JSONSerialization.data(withJSONObject: object))
     }
 
     func testSameConfigurationSameID() throws {

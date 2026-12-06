@@ -283,7 +283,7 @@ public final class RecipeSubmitter: @unchecked Sendable {
         progress("Checking your GitHub account")
         let user = try await api.currentUser()
         var recipe = SubmissionPlan.prepared(ConfigurationID.assigned(recipe), login: user.login)
-        recipe.schema = Recipe.sharedSchema
+        recipe.schema = recipe.sharedSchemaVersion
         let isMaintainer = try await api.repository(upstream)?.canPush ?? false
 
         // Its ID among the game's published configurations; an open pull request for the same
