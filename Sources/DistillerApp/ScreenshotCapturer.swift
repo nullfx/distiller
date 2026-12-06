@@ -30,6 +30,8 @@ final class ScreenshotCapturer {
     private(set) var flash = false
     /// Seconds left before a delayed capture (Capture in 5 s, or `distiller capture --delay`).
     private(set) var countdown: Int?
+    /// The countdown under way; `cancelCountdown` clears it, which stops it.
+    @ObservationIgnored private var countdownID: UUID?
     /// Checked when the panel opens; granting it only applies after Distiller restarts.
     let hasScreenRecording = ScreenRecordingAccess.isGranted
     /// How many captures (the player's and automatic ones together) still fit.
@@ -109,6 +111,12 @@ final class ScreenshotCapturer {
         Task { await takeCapture(after: seconds) }
     }
 
+    /// Stops a timed capture before it's taken.
+    func cancelCountdown() {
+        countdownID = nil
+        countdown = nil
+    }
+
     /// Captures the game's window. Nil when it worked, otherwise what went wrong.
     @discardableResult
     private func takeCapture(after seconds: Int = 0) async -> String? {
@@ -118,10 +126,15 @@ final class ScreenshotCapturer {
                 : "Another capture is under way."
         }
         if seconds > 0 {
+            let id = UUID()
+            countdownID = id
             for remaining in stride(from: seconds, to: 0, by: -1) {
+                guard countdownID == id else { return "The timed capture was cancelled." }
                 countdown = remaining
                 try? await Task.sleep(for: .seconds(1))
             }
+            guard countdownID == id else { return "The timed capture was cancelled." }
+            countdownID = nil
             countdown = nil
             guard canCapture else { return "Another capture is under way." }
         }
@@ -226,17 +239,22 @@ struct CaptureControls: View {
                     .help("Swap this panel for a small overlay with a capture button, for playing full screen on one display. Drag it anywhere; hover over it for more.")
                 }
                 Spacer()
-                Button {
-                    capturer.capture(after: ScreenshotCapturer.captureDelay)
-                } label: {
-                    if let countdown = capturer.countdown {
-                        Text("Capturing in \(countdown)…").monospacedDigit()
-                    } else {
+                if let countdown = capturer.countdown {
+                    Button {
+                        capturer.cancelCountdown()
+                    } label: {
+                        Label("Cancel (\(countdown))", systemImage: "xmark.circle").monospacedDigit()
+                    }
+                    .help("Stop the timed capture; nothing is taken")
+                } else {
+                    Button {
+                        capturer.capture(after: ScreenshotCapturer.captureDelay)
+                    } label: {
                         Label("Capture in \(ScreenshotCapturer.captureDelay) s", systemImage: "timer")
                     }
+                    .disabled(!capturer.canCapture)
+                    .help("Waits \(ScreenshotCapturer.captureDelay) seconds so you can switch back to the game, then captures its window")
                 }
-                .disabled(!capturer.canCapture)
-                .help("Waits \(ScreenshotCapturer.captureDelay) seconds so you can switch back to the game, then captures its window")
                 Button {
                     capturer.capture()
                 } label: {

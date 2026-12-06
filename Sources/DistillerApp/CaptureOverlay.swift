@@ -59,9 +59,10 @@ private struct CaptureOverlayView: View {
                 // The handle itself starts the drag (a SwiftUI view on top would take the click).
                 .overlay(WindowDragArea())
                 .help("Drag to move")
-            Button { capturer.capture() } label: {
+            // During a timed capture the button shows the countdown and cancels it.
+            Button { capturer.countdown == nil ? capturer.capture() : capturer.cancelCountdown() } label: {
                 ZStack {
-                    Circle().fill(Color.accentColor)
+                    Circle().fill(capturer.countdown == nil ? Color.accentColor : Color.red)
                     if capturer.isCapturing {
                         ProgressView().controlSize(.small)
                     } else if let countdown = capturer.countdown {
@@ -73,8 +74,8 @@ private struct CaptureOverlayView: View {
                 .frame(width: 34, height: 34)
             }
             .buttonStyle(.plain)
-            .disabled(!capturer.canCapture)
-            .help("Capture the game's window")
+            .disabled(capturer.countdown == nil && !capturer.canCapture)
+            .help(capturer.countdown == nil ? "Capture the game's window" : "Cancel the timed capture")
             if !open {
                 Button { pinned = true } label: { Image(systemName: "chevron.right") }
                     .buttonStyle(.plain)
@@ -82,13 +83,22 @@ private struct CaptureOverlayView: View {
                     .help("Show more")
             }
             if open {
-                Button { capturer.capture(after: ScreenshotCapturer.captureDelay) } label: {
-                    Label("\(ScreenshotCapturer.captureDelay) s", systemImage: "timer")
+                if capturer.countdown != nil {
+                    Button { capturer.cancelCountdown() } label: {
+                        Label("Cancel", systemImage: "xmark.circle")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .help("Stop the timed capture; nothing is taken")
+                } else {
+                    Button { capturer.capture(after: ScreenshotCapturer.captureDelay) } label: {
+                        Label("\(ScreenshotCapturer.captureDelay) s", systemImage: "timer")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .disabled(!capturer.canCapture)
+                    .help("Capture in \(ScreenshotCapturer.captureDelay) seconds")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.white)
-                .disabled(!capturer.canCapture)
-                .help("Capture in \(ScreenshotCapturer.captureDelay) seconds")
                 if let last = capturer.thumbnails.last {
                     Image(nsImage: last)
                         .resizable()
