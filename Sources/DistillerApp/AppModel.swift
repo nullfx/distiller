@@ -68,6 +68,9 @@ final class AppModel {
     /// Shown in the status bar while long work runs.
     var busyMessage: String?
     var errorMessage: String?
+    /// Goes up whenever a submission's icon file is replaced (same path, new picture), so
+    /// views showing it read it again.
+    var communityIconRevision = 0
     /// What the Logs folder holds (Settings ▸ Storage ▸ Logs), and the last cleanup's result.
     var logUsage: LogCleaner.Usage?
     var logCleanupMessage: String?
@@ -266,6 +269,11 @@ final class AppModel {
     /// Installs a recipe into the player's library, or into `target` (a review workspace).
     func install(_ recipe: Recipe, into target: DistillerEngine? = nil) async throws {
         guard let engine = target ?? self.engine else { return }
+        // A game a launcher installs: through the launcher its bottle stage describes.
+        if target == nil, recipe.isStaged {
+            try await installStaged(recipe, engine: engine)
+            return
+        }
         // A Steam game's recipe: Steam installs it next to itself.
         if target == nil, SteamLibrary.gameAppID(in: recipe) != nil {
             switch try engine.installSteamGame(recipe) {
@@ -507,7 +515,7 @@ final class AppModel {
     func reportURL(for game: Game, draft: ReportDraft) -> URL? {
         guard let engine, let community else { return nil }
         return community.reportURL(
-            gameSlug: game.recipe.game.slug, recipeID: game.recipe.id, hardware: engine.hardware,
+            gameSlug: game.recipe.game.slug, recipeID: asShared(game).recipe.id, hardware: engine.hardware,
             stars: draft.stars, crashed: draft.crashed,
             wineVersion: draft.wineVersion, graphicsVersion: draft.graphicsVersion, notes: draft.notes
         )
@@ -517,7 +525,7 @@ final class AppModel {
     func fileReport(for game: Game, draft: ReportDraft) async throws -> URL {
         guard let engine, let token = tokenStore.load() else { throw GitHubError.notSignedIn }
         return try await RecipeSubmitter(repository: repository, token: token)
-            .fileReport(draft, gameSlug: game.recipe.game.slug, recipeID: game.recipe.id, gameTitle: game.title, hardware: engine.hardware)
+            .fileReport(draft, gameSlug: game.recipe.game.slug, recipeID: asShared(game).recipe.id, gameTitle: game.title, hardware: engine.hardware)
     }
 
     // MARK: Helpers

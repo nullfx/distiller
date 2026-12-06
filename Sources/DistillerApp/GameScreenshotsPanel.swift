@@ -20,7 +20,10 @@ final class GameScreenshotsSession {
     private init(game: Game, model: AppModel, room: Int) {
         self.game = game
         self.model = model
-        let program = game.recipe.launch.map { ($0.exe.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent }
+        // A launcher's game starts through the launcher (steam.exe): capture the game's own
+        // program's window, not the launcher's.
+        let path = game.launchedBy?.program ?? game.recipe.launch?.program ?? game.recipe.launch?.exe
+        let program = path.map { ($0.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent }
         capturer = ScreenshotCapturer(
             limit: room,
             programName: { program },
@@ -33,6 +36,7 @@ final class GameScreenshotsSession {
         if let open {
             open.capturer.hideOverlay()
             open.panel?.orderFrontRegardless()
+            OverGame.shown()
             return
         }
         guard !ScreenshotCapturer.isOpen else {
@@ -72,10 +76,7 @@ final class GameScreenshotsSession {
             backing: .buffered, defer: false
         )
         panel.title = "Capture Screenshots"
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
+        OverGame.place(panel)
         panel.becomesKeyOnlyIfNeeded = true
         panel.standardWindowButton(.closeButton)?.isHidden = true
         panel.sharingType = .none
@@ -86,6 +87,7 @@ final class GameScreenshotsSession {
             panel.setFrameTopLeftPoint(NSPoint(x: screen.maxX - panel.frame.width - 24, y: screen.maxY - 24))
         }
         panel.orderFrontRegardless()
+        OverGame.shown()
         self.panel = panel
         capturer.start()
     }

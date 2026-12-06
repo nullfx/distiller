@@ -107,6 +107,7 @@ final class PerformanceRecordingSession {
     func show() {
         if let panel {
             panel.orderFrontRegardless()
+            OverGame.shown()
             return
         }
         let panel = NSPanel(
@@ -115,10 +116,7 @@ final class PerformanceRecordingSession {
             backing: .buffered, defer: false
         )
         panel.title = "Record Performance"
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
+        OverGame.place(panel)
         panel.becomesKeyOnlyIfNeeded = true
         // The close button does what Done does (stops a recording and saves it first).
         let delegate = PanelCloseButton { [weak self] in self?.close() }
@@ -131,6 +129,7 @@ final class PerformanceRecordingSession {
             panel.setFrameTopLeftPoint(NSPoint(x: screen.maxX - panel.frame.width - 24, y: screen.maxY - 24))
         }
         panel.orderFrontRegardless()
+        OverGame.shown()
         self.panel = panel
         refresh = Task { [weak self] in
             while !Task.isCancelled {

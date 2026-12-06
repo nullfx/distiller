@@ -98,7 +98,7 @@ extension DistillerEngine {
                 }
                 let link = LauncherLink(kind: kind, gameID: item.gameID, launcherID: launcher.id,
                                         program: Self.windowsPath(of: program, root: root, isFolder: false),
-                                        folder: kind == .battlenet ? Self.windowsPath(of: item.folder, root: root) : nil)
+                                        folder: Self.windowsPath(of: item.folder, root: root))
                 let id = "\(launcher.id)-\(kind.rawValue)-\(item.gameID)"
                 // The game's own entry that lost its link (saved by a Distiller that doesn't know
                 // it): linked again, keeping its play time, settings and setups.
@@ -111,7 +111,8 @@ extension DistillerEngine {
                     sync.relinked.append(relinked)
                     continue
                 }
-                let game = Game(id: id, title: item.name, bottleID: launcher.bottleID, recipe: recipe, launchedBy: link)
+                var game = Game(id: id, title: item.name, bottleID: launcher.bottleID, recipe: recipe, launchedBy: link)
+                game.log(InstallLog.Event(action: .installedByLauncher))
                 try? library.upsert(game)
                 refreshIcon(for: game)
                 games.append(game)
@@ -226,9 +227,12 @@ extension DistillerEngine {
     static func aligned(_ recipe: Recipe, with launcher: Recipe) -> Recipe {
         var result = recipe
         result.schema = launcher.schema
+        result.schema = max(result.schema, result.requiredSchema)
         result.stack = launcher.stack
         result.prefix = launcher.prefix
-        result.env = launcher.env
+        // A staged recipe's own environment (and its launch stages') stays, after the launcher's.
+        result.env = recipe.isStaged ? (launcher.env ?? [:]).merging(recipe.env ?? [:]) { _, own in own } : launcher.env
+        if result.env?.isEmpty == true { result.env = nil }
         result.overlays = launcher.overlays
         result.install = nil
         result.game.installer = nil

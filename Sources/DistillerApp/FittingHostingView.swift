@@ -16,6 +16,10 @@ final class FittingHostingView<Content: View>: NSHostingView<Content> {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// The panels float over a game, the active app: the first click on a button acts at once
+    /// instead of only bringing the panel forward.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func invalidateIntrinsicContentSize() {
         super.invalidateIntrinsicContentSize()
         DispatchQueue.main.async { [weak self] in self?.fitWindow() }

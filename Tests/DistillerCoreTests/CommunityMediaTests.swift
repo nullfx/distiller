@@ -28,6 +28,30 @@ final class CommunityMediaTests: XCTestCase {
         return (CGImageSourceGetType(source)! as String, image.width, image.height, alpha)
     }
 
+    /// The icon a submission shares can be replaced (a launcher's game whose check read the
+    /// launcher's icon): from an image, kept with the check.
+    func testTheSharedIconCanBeChosen() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("distiller-icon-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let engine = try DistillerEngine(paths: DistillerPaths(root: root, storage: StorageSettings()), hardware: Macs.m3Pro)
+        let recipe = try loadFixtureRecipe("d3dmetal")
+        var game = Game(id: "g", title: "Game", bottleID: "g", recipe: recipe)
+        XCTAssertThrowsError(try engine.setCommunityCheckIcon(for: game, from: root), "Needs a check first")
+        game.communityCheck = CommunityCheckResult(checkedAt: Date(), recipe: recipe, sourceFingerprint: CommunityCheck.fingerprint(recipe),
+                                                   installerSHA256: "", hardwareKey: "x", wine: "w", graphics: nil)
+        try engine.library.upsert(game)
+        let file = root.appendingPathComponent("chosen.png")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Self.image(width: 128, height: 128).write(to: file)
+        let updated = try engine.setCommunityCheckIcon(for: game, from: file)
+        XCTAssertEqual(updated.communityCheck?.hasIcon, true)
+        let icon = try XCTUnwrap(engine.communityCheckIcon(for: updated))
+        XCTAssertEqual(Self.properties(try Data(contentsOf: icon)).width, 128)
+        let text = root.appendingPathComponent("notes.txt")
+        try Data("x".utf8).write(to: text)
+        XCTAssertThrowsError(try engine.setCommunityCheckIcon(for: updated, from: text))
+    }
+
     func testIconIsASquarePNGOfAtMost256Pixels() throws {
         let big = try XCTUnwrap(CommunityMedia.icon(from: Self.image(width: 512, height: 512)))
         let info = Self.properties(big)

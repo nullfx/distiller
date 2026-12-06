@@ -300,28 +300,8 @@ extension DistillerEngine {
         try RecipeLoader.validate(shareable)
         let launchedAt = startedAt
 
-        // The pictures that go with the submission: the installed program's icon, and the
-        // screenshots from this run. Earlier ones are replaced, so they always match the check.
-        let media = communityMediaFolder(for: game)
-        try? FileManager.default.removeItem(at: media)
-        try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
-        let icon = PEIcon.ico(fromExecutable: chosen.program.url).flatMap(CommunityMedia.icon(from:))
-        if let icon { try icon.write(to: media.appendingPathComponent(CommunityMedia.iconFile), options: .atomic) }
-        // The player's captures first, then any the game saved itself during the run, then
-        // the automatic ones: offered by default only when there are too few of the others.
-        let saved = InGameScreenshots.find(
-            inPrefix: bottles.prefix(of: bottle), programFolder: chosen.program.url.deletingLastPathComponent(), since: launchedAt
-        )
-        var captures: [String] = []
-        var automaticCaptures: [String] = []
-        let chosenByPlayer = (screenshots + saved.compactMap { try? Data(contentsOf: $0) }).map { ($0, false) }
-        for (data, isAutomatic) in (chosenByPlayer + automatic.map { ($0, true) }).prefix(CommunityMedia.maxCaptures) {
-            guard let jpeg = CommunityMedia.screenshot(from: data) else { continue }
-            let name = CommunityMedia.captureFile(captures.count + 1)
-            try jpeg.write(to: media.appendingPathComponent(name), options: .atomic)
-            captures.append(name)
-            if isAutomatic { automaticCaptures.append(name) }
-        }
+        let (icon, captures, automaticCaptures) = try saveCheckMedia(
+            for: game, program: chosen, screenshots: screenshots, automatic: automatic, prefix: bottles.prefix(of: bottle), since: launchedAt)
 
         let check = CommunityCheckResult(
             checkedAt: Date(),
@@ -346,6 +326,31 @@ extension DistillerEngine {
         if keepBottle { try? "kept".write(to: root.appendingPathComponent(Self.communityCheckOwnerFile), atomically: true, encoding: .utf8) }
         progress(keepBottle ? "Passed. The test bottle is kept at \(root.path)." : "Passed. The test bottle was removed.")
         return updated
+    }
+
+    /// The pictures that go with a submission, from a check's run: the program's icon, and the
+    /// screenshots, replacing earlier ones so they always match the check. The player's
+    /// captures first, then any the game saved itself during the run, then the automatic ones
+    /// (offered by default only when there are too few of the others).
+    func saveCheckMedia(for game: Game, program: ProgramInBottle, screenshots: [Data], automatic: [Data], prefix: URL, since: Date)
+        throws -> (icon: Data?, captures: [String], automatic: [String]) {
+        let media = communityMediaFolder(for: game)
+        try? FileManager.default.removeItem(at: media)
+        try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+        let icon = PEIcon.ico(fromExecutable: program.program.url).flatMap(CommunityMedia.icon(from:))
+        if let icon { try icon.write(to: media.appendingPathComponent(CommunityMedia.iconFile), options: .atomic) }
+        let saved = InGameScreenshots.find(inPrefix: prefix, programFolder: program.program.url.deletingLastPathComponent(), since: since)
+        var captures: [String] = []
+        var automaticCaptures: [String] = []
+        let chosenByPlayer = (screenshots + saved.compactMap { try? Data(contentsOf: $0) }).map { ($0, false) }
+        for (data, isAutomatic) in (chosenByPlayer + automatic.map { ($0, true) }).prefix(CommunityMedia.maxCaptures) {
+            guard let jpeg = CommunityMedia.screenshot(from: data) else { continue }
+            let name = CommunityMedia.captureFile(captures.count + 1)
+            try jpeg.write(to: media.appendingPathComponent(name), options: .atomic)
+            captures.append(name)
+            if isAutomatic { automaticCaptures.append(name) }
+        }
+        return (icon, captures, automaticCaptures)
     }
 
     /// Applies the shareable recipe's settings and runs its other install steps (winetricks,

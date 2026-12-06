@@ -85,7 +85,7 @@ public enum CommunityCheck {
         // runs; the installer last, since it may start a launcher or the game and keep running.
         shared.install = (recipe.install ?? []).filter(isKeptStep) + (try installerSteps(installer, sha256: installerSHA256, signer: installerSigner, fileName: installerFileName, title: recipe.game.title))
         // Shared recipes are schema 4, with their configuration's ID.
-        shared.schema = Recipe.sharedSchema
+        shared.schema = shared.sharedSchemaVersion
         shared = ConfigurationID.assigned(shared)
         if let launchExe {
             shared.launch = LaunchSpec(exe: launchExe, args: recipe.launch?.args, workingDir: nil)
@@ -220,7 +220,7 @@ public enum CommunityCheck {
         recipe.name = game.recipe.name
         recipe.target = game.recipe.target
         // A check from before configuration IDs: schema 4 and its configuration's ID.
-        recipe.schema = Recipe.sharedSchema
+        recipe.schema = recipe.sharedSchemaVersion
         return ConfigurationID.assigned(recipe)
     }
 }

@@ -8,6 +8,11 @@ public struct SubmissionIssue: Equatable, Sendable, Identifiable {
     public var severity: Severity
     public var message: String
     public var id: String { message }
+
+    public init(severity: Severity, message: String) {
+        self.severity = severity
+        self.message = message
+    }
 }
 
 /// What the community repository will see, and the checks run before it's sent.
@@ -39,6 +44,13 @@ public enum SubmissionPlan {
         "media/\(recipe.game.slug)/\(recipe.id)/\(number).jpg"
     }
 
+    /// A launcher stage's file: `stages/<launcher slug>/<stage id>.yaml`.
+    public static func stagePath(_ stage: Stage) -> String { "stages/\(stage.ref).yaml" }
+
+    public static func stageYAML(_ stage: Stage) throws -> String {
+        "# \(stage.launcher.title)\(stage.name.map { ": \($0)" } ?? ""). Added from Distiller.\n" + (try StagedRecipe.encodeStage(stage))
+    }
+
     public static func gameYAML(_ details: GameDetails) throws -> String {
         "# \(details.title). Added from Distiller.\n" + (try YAMLEncoder().encode(GameFile(details)))
     }
@@ -62,16 +74,26 @@ public enum SubmissionPlan {
         "\(isUpdate ? "Update" : "Add") recipe: \(recipe.game.title) (\(recipe.id))"
     }
 
-    public static func pullRequestBody(_ recipe: Recipe, hardware: HardwareProfile, report: ReportDraft?, media: SubmissionMedia = SubmissionMedia()) -> String {
+    public static func pullRequestBody(_ recipe: Recipe, hardware: HardwareProfile, report: ReportDraft?, media: SubmissionMedia = SubmissionMedia(),
+                                       stages: [Stage] = [], newStages: [Stage] = []) -> String {
+        let bottle = stages.first { $0.ref == recipe.stages?.first?.uses }
+        let stack = bottle?.stack ?? recipe.stack
         var lines = [
             "## What this changes",
             "",
             "\(recipe.forkedFrom == nil ? "New recipe" : "A fork of `\(recipe.forkedFrom!)`") for **\(recipe.game.title)** (`\(recipe.game.slug)/\(recipe.id)`), submitted from Distiller.",
             "",
-            "- Graphics: \(recipe.stack.graphics.displayName)",
-            "- Wine: \(recipe.stack.runner.family)\(recipe.stack.runner.minVersion.map { " \($0) or later" } ?? "")",
+            "- Graphics: \(stack.graphics.displayName)",
+            "- Wine: \(stack.runner.source ?? stack.runner.family)\(stack.runner.version.map { " \($0)" } ?? "")\(stack.runner.minVersion.map { " (\($0) or later)" } ?? "")",
             "- Made on: \(hardware.summary)",
         ]
+        if let uses = recipe.stages, !uses.isEmpty {
+            let chain = uses.map { use in stages.first { $0.ref == use.uses }.map { "\($0.launcher.title) (`\($0.ref)`)" } ?? "`\(use.uses)`" }
+            lines.append("- Runs through: \(chain.joined(separator: " ▸ "))")
+            for stage in newStages {
+                lines.append("- Adds the \(stage.kind == .bottle ? "bottle" : "launch") stage `\(stagePath(stage))`\(stage.kind == .bottle ? ": a bottle every game that uses it shares, for the maintainer's review" : "")")
+            }
+        }
         if let report {
             let measured = report.measured.map { ", measured \(Int($0.fpsAverage.rounded())) FPS average" } ?? ", not measured"
             lines.append("- Includes a report: **\(report.stars) of 5 stars**\(report.crashed ? ", crashed" : "")\(measured), scoring \(Int(report.score.rounded()))")
@@ -93,14 +115,72 @@ public enum SubmissionPlan {
             "- [x] Distiller validated the recipe before submitting it.",
             "- [ ] `python scripts/build_index.py --check` passes (the Validate check runs it).",
             "- [x] Every `download` step points at an official source and has the correct `sha256`.",
+        ]
+        if recipe.isStaged {
+            lines += [
+                "- [x] The launcher was installed from its publisher's official installer (its bottle stage), and the launcher installed the game.",
+                "- [x] Distiller vouched for it: its install log shows the launcher set up from its stage and the game installed by the launcher, with nothing else run in the bottle, and the game ran.",
+            ]
+        } else {
+            lines += [
             recipe.game.installer?.url == nil
                 ? "- [x] `game.installer.page` is the publisher's official download page, and the recipe installs the installer the player downloads there (checked by \(recipe.game.installer?.updates == true ? "its publisher's signature" : "its SHA-256"))."
                 : "- [x] `game.installer.url` is the publisher's official installer, and the recipe installs from it.",
             "- [x] Distiller's community check passed: it installed the game from that installer in a fresh bottle and the game reached its login or menu.",
+            ]
+        }
+        lines += [
             "- [x] Any screenshot is the contributor's own capture, made by Distiller during the community check or while playing with this recipe.",
             "- [x] I agree to license my contribution under this repository's MIT license (pictures in `media/` stay the publisher's).",
         ]
         return lines.joined(separator: "\n")
+    }
+
+    /// The checks for sharing a launcher's game (`recipe` as `DistillerEngine.stagedRecipe`
+    /// makes it): its chain holds together, its launcher has an official installer, and its
+    /// install logs vouch for it (`check`).
+    public static func stagedIssues(for game: Game, recipe: Recipe, stages: [String: Stage], check: StagedCheck, repository: CommunityRepository) -> [SubmissionIssue] {
+        var issues: [SubmissionIssue] = []
+        func error(_ message: String) { issues.append(SubmissionIssue(severity: .error, message: message)) }
+        if !repository.isConfiguredForSubmissions {
+            error(GitHubError.notConfigured.errorDescription ?? "Submitting isn't set up.")
+        }
+        do {
+            try RecipeLoader.validate(recipe)
+            try StagedRecipe.check(recipe, stages: stages)
+            for stage in stages.values { try StagedRecipe.validate(stage) }
+        } catch {
+            issues.append(SubmissionIssue(severity: .error, message: error.localizedDescription))
+        }
+        for stage in stages.values where stage.kind == .bottle {
+            guard let installer = stage.installer else {
+                error("\(stage.launcher.title) needs its official public installer (its download link from the publisher): other players set it up from it.")
+                continue
+            }
+            if (stage.install ?? []).contains(where: { step in
+                switch step {
+                case .download(let download): return download.url != installer.url
+                case .userDownload(let download): return download.page != installer.page || installer.url != nil
+                case .userFile, .userFolder: return true
+                default: return false
+                }
+            }) {
+                error("\(stage.launcher.title)'s setup may only download its official installer, with nothing of your own.")
+            }
+        }
+        // A full check in a fresh bottle stands in for what the logs can't vouch for.
+        let fullCheck = game.communityCheck.map { $0.fromInstallLog != true } == true && CommunityCheck.isCurrent(game)
+        if !fullCheck { for problem in check.problems { error(problem) } }
+        if !fullCheck, !check.launcher.isProven || !check.game.isProven {
+            error("Run the community check: Distiller sets up \(stages.values.first { $0.kind == .bottle }?.launcher.title ?? "the launcher") in a fresh bottle from its installer, you sign in, it installs \(game.title), and the game starts.")
+        }
+        if recipe.game.slug.hasPrefix("example-") {
+            error("Game slugs starting with \"example-\" are reserved for the repository's samples.")
+        }
+        if (recipe.notes ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+            issues.append(SubmissionIssue(severity: .warning, message: "Add notes for other players: which version of the game you used and anything that needed fixing."))
+        }
+        return issues
     }
 
     /// Checks beyond `RecipeLoader.validate` that matter for a shared recipe.
@@ -211,13 +291,13 @@ public final class RecipeSubmitter: @unchecked Sendable {
     /// Works out where a submission will go: whether the user maintains the repository (the
     /// branch goes there directly) or works through a fork, whether the game exists upstream,
     /// and where the recipe goes among the game's published configurations (`placement`).
-    public func target(for recipe: Recipe) async throws -> SubmissionTarget {
+    public func target(for recipe: Recipe, stages: [String: Stage] = [:]) async throws -> SubmissionTarget {
         guard repository.isConfiguredForSubmissions else { throw GitHubError.notConfigured }
         let user = try await api.currentUser()
         let upstream = repository.fullName
         let isMaintainer = try await api.repository(upstream)?.canPush ?? false
         let gameExists = try await api.fileExists(upstream, path: SubmissionPlan.gamePath(recipe.game.slug), ref: repository.branch)
-        let placed = try await placement(for: recipe, login: user.login)
+        let placed = try await placement(for: recipe, login: user.login, stages: stages)
         return SubmissionTarget(isMaintainer: isMaintainer, gameExists: gameExists, recipeID: placed.id, placement: placed.placement)
     }
 
@@ -228,9 +308,9 @@ public final class RecipeSubmitter: @unchecked Sendable {
     /// it's the next variant, or the first of a new configuration. A published configuration
     /// whose ID shares the first 8 hex characters but isn't this one means a collision, and the
     /// ID uses 12. Variants never replace each other, so maintainers add variants too.
-    func placement(for recipe: Recipe, login: String) async throws -> (id: String, placement: SubmissionTarget.Placement) {
+    func placement(for recipe: Recipe, login: String, stages: [String: Stage] = [:]) async throws -> (id: String, placement: SubmissionTarget.Placement) {
         let slug = recipe.game.slug
-        let digest = ConfigurationID.digest(recipe)
+        let digest = ConfigurationID.digest(recipe, stages: stages)
         let names = try await api.directoryEntries(repository.fullName, path: "recipes/\(slug)", ref: repository.branch)
         var collision = false
         var variants: [(id: String, recipe: Recipe, number: Int)] = []
@@ -239,13 +319,13 @@ public final class RecipeSubmitter: @unchecked Sendable {
             guard let parsed = ConfigurationID.parse(id, slug: slug), digest.hasPrefix(parsed.hash),
                   let text = try await api.fileText(repository.fullName, path: "recipes/\(slug)/\(name)", ref: repository.branch),
                   let published = try? RecipeLoader.decode(yaml: text) else { continue }
-            if ConfigurationID.digest(published) == digest {
+            if ConfigurationID.digest(published, stages: stages) == digest {
                 variants.append((id, published, parsed.variant))
             } else if parsed.hash.count == ConfigurationID.shortLength {
                 collision = true
             }
         }
-        let base = ConfigurationID.make(recipe, length: collision ? ConfigurationID.longLength : ConfigurationID.shortLength)
+        let base = ConfigurationID.make(recipe, length: collision ? ConfigurationID.longLength : ConfigurationID.shortLength, stages: stages)
         variants = variants.filter { ConfigurationID.base($0.id, slug: slug) == base }
         let settings = CommunityCheck.fingerprint(recipe)
         if let same = variants.first(where: { CommunityCheck.fingerprint($0.recipe) == settings }) {
@@ -273,6 +353,7 @@ public final class RecipeSubmitter: @unchecked Sendable {
         previous: RecipeSubmission?,
         game: GameDetails? = nil,
         media: SubmissionMedia = SubmissionMedia(),
+        stages: [String: Stage] = [:],
         date: Date = Date(),
         progress: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> RecipeSubmission {
@@ -282,8 +363,9 @@ public final class RecipeSubmitter: @unchecked Sendable {
 
         progress("Checking your GitHub account")
         let user = try await api.currentUser()
-        var recipe = SubmissionPlan.prepared(ConfigurationID.assigned(recipe), login: user.login)
-        recipe.schema = Recipe.sharedSchema
+        // A staged recipe's configuration needs its stages; it comes with its ID already.
+        var recipe = SubmissionPlan.prepared(recipe.isStaged ? recipe : ConfigurationID.assigned(recipe), login: user.login)
+        recipe.schema = recipe.sharedSchemaVersion
         let isMaintainer = try await api.repository(upstream)?.canPush ?? false
 
         // Its ID among the game's published configurations; an open pull request for the same
@@ -292,11 +374,11 @@ public final class RecipeSubmitter: @unchecked Sendable {
         let placed: (id: String, placement: SubmissionTarget.Placement)
         if let previous, previous.repository == upstream,
            let previousID = previous.recipePath.split(separator: "/").last.map({ String($0.dropLast(5)) }),
-           ConfigurationID.describes(previousID, recipe),
+           ConfigurationID.describes(previousID, recipe, stages: stages),
            let pull = try? await api.pullRequest(upstream, number: previous.pullRequest), pull.state == "open" {
             placed = (previousID, .newConfiguration)
         } else {
-            placed = try await placement(for: recipe, login: user.login)
+            placed = try await placement(for: recipe, login: user.login, stages: stages)
         }
         if case .alreadyPublished(let id) = placed.placement { throw GitHubError.alreadyPublished(id: id) }
         recipe.id = placed.id
@@ -304,6 +386,16 @@ public final class RecipeSubmitter: @unchecked Sendable {
         let recipePath = SubmissionPlan.recipePath(recipe)
 
         var files: [String: RepositoryFile] = [recipePath: .text(try SubmissionPlan.recipeYAML(recipe))]
+        // The stages it uses that the repository doesn't have yet go in the same pull request.
+        var newStages: [Stage] = []
+        for use in recipe.stages ?? [] {
+            guard let stage = stages[use.uses] else { throw DistillerError.invalidRecipe("stage \(use.uses) isn't available.") }
+            let path = SubmissionPlan.stagePath(stage)
+            if try await !api.fileExists(upstream, path: path, ref: base) {
+                files[path] = .text(try SubmissionPlan.stageYAML(stage))
+                newStages.append(stage)
+            }
+        }
         if let report {
             files[SubmissionPlan.reportPath(recipe, login: user.login, date: date)] =
                 .text(try SubmissionPlan.reportYAML(report, recipe: recipe, hardware: hardware, date: date))
@@ -375,7 +467,8 @@ public final class RecipeSubmitter: @unchecked Sendable {
             title: SubmissionPlan.pullRequestTitle(recipe, isUpdate: isUpdate),
             head: head,
             base: base,
-            body: SubmissionPlan.pullRequestBody(recipe, hardware: hardware, report: report, media: media)
+            body: SubmissionPlan.pullRequestBody(recipe, hardware: hardware, report: report, media: media,
+                                                 stages: Array(stages.values), newStages: newStages)
         )
         return RecipeSubmission(
             repository: upstream, pullRequest: pull.number, url: pull.htmlURL, fork: target, branch: branch,

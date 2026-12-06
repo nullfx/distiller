@@ -49,7 +49,7 @@ extension DistillerEngine {
         if let request {
             try request(launcher, clientExe, appID)
         } else {
-            _ = try run(program: clientExe, arguments: ["steam://install/\(appID)"], inBottle: launcher.bottleID)
+            _ = try run(program: clientExe, arguments: ["steam://install/\(appID)"], inBottle: launcher.bottleID, logged: false)
         }
         return .requested(appID: appID, launcher: launcher)
     }
@@ -66,20 +66,32 @@ extension DistillerEngine {
     /// The recipe added for a game its launcher hadn't installed yet, taken (removed) when its
     /// entry is made.
     func takePendingLauncherGame(gameID: String, launcherID: String) -> Recipe? {
-        let url = pendingLauncherGameURL(gameID: gameID, launcherID: launcherID)
-        guard let recipe = try? RecipeLoader.load(from: url) else { return nil }
-        try? FileManager.default.removeItem(at: url)
-        return recipe
+        // A staged recipe names a Battle.net game by its launch code (WoW for wow).
+        for id in [gameID, BattleNetLibrary.launchCode(for: gameID)] {
+            let url = pendingLauncherGameURL(gameID: id, launcherID: launcherID)
+            guard let recipe = try? RecipeLoader.load(from: url) else { continue }
+            try? FileManager.default.removeItem(at: url)
+            return recipe
+        }
+        return nil
     }
 
     /// A launcher game's entry recipe with the added recipe's own options: its launch options
-    /// (after the launcher's), notes and name. Bottle settings stay the launcher's.
+    /// (after the launcher's), notes and name; for a staged recipe, also its stages, its game
+    /// program and its own environment. Bottle settings stay the launcher's.
     static func applying(_ added: Recipe, to recipe: Recipe, kind: LauncherKind, gameID: String) -> Recipe {
         var result = recipe
         result.launch?.args = launchArguments(kind: kind, gameID: gameID, recipeArgs: added.launch?.args)
         result.notes = added.notes ?? result.notes
         result.name = added.name ?? result.name
         result.authors = added.authors ?? result.authors
+        if added.isStaged {
+            result.stages = added.stages
+            result.target = added.target
+            result.launch?.program = added.launch?.program
+            result.env = (result.env ?? [:]).merging(added.env ?? [:]) { _, new in new }
+            if result.env?.isEmpty == true { result.env = nil }
+        }
         return result
     }
 }

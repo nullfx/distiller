@@ -171,6 +171,9 @@ public final class DistillerEngine: @unchecked Sendable {
         progress: @escaping @Sendable (InstallProgress) -> Void = { _ in }
     ) async throws -> Game {
         try RecipeLoader.validate(recipe)
+        if recipe.isStaged {
+            throw DistillerError.invalidRecipe("\(recipe.game.title) runs through its launcher: the launcher installs it next to itself (installStagedRecipe), not in a bottle of its own.")
+        }
         if SteamLibrary.gameAppID(in: recipe) != nil {
             throw DistillerError.invalidRecipe("\(recipe.game.title) is a Steam game: Steam installs it next to itself (installSteamGame), not in a bottle of its own.")
         }
@@ -208,6 +211,7 @@ public final class DistillerEngine: @unchecked Sendable {
             try? bottles.delete(bottle)
             throw CancellationError()
         }
+        game.log(InstallLog.Event(action: .installed, setup: InstallLog.setupFingerprint(recipe), publicInstaller: InstallLog.isPublic(recipe)))
         try library.upsert(game)
         // An installer that was cancelled or failed often exits normally, so check its result.
         // The game stays in the library (marked as missing its program), where it can be
@@ -340,7 +344,16 @@ public final class DistillerEngine: @unchecked Sendable {
     }
 
     /// Runs any program in an existing bottle, such as "notepad". This is the phase 0 test.
-    public func run(program: String, arguments: [String], inBottle bottleID: String, onExit: (@Sendable (Int32) -> Void)? = nil) throws -> Process {
+    /// Runs a program in a bottle. Unless `logged` is false (Distiller asking a launcher to
+    /// install a game), it goes in the install log of every entry in the bottle: anything may
+    /// have changed there (`InstallLog`).
+    public func run(program: String, arguments: [String], inBottle bottleID: String, logged: Bool = true, onExit: (@Sendable (Int32) -> Void)? = nil) throws -> Process {
+        if logged {
+            for var game in library.load() where game.bottleID == bottleID {
+                game.log(InstallLog.Event(action: .ranProgram, program: program))
+                try? library.upsert(game)
+            }
+        }
         try paths.requireAvailable(.bottles)
         try paths.requireAvailable(.wine)
         let bottle = try bottles.bottle(id: bottleID)

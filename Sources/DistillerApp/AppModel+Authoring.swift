@@ -357,7 +357,38 @@ extension AppModel {
     }
 
     func submissionIssues(for game: Game) -> [SubmissionIssue] {
-        SubmissionPlan.issues(for: game, recipe: CommunityCheck.recipeToSubmit(for: game) ?? game.recipe, repository: repository)
+        if game.launchedBy != nil, let engine {
+            do {
+                let staged = try engine.stagedRecipe(for: game)
+                let recipe = CommunityCheck.recipeToSubmit(for: game) ?? staged.recipe
+                var stages = staged.stages
+                stages.merge(engine.stageStore.stages(for: recipe)) { current, _ in current }
+                var issues = SubmissionPlan.stagedIssues(for: game, recipe: recipe, stages: stages, check: try engine.stagedCheck(for: game), repository: repository)
+                if CommunityCheck.recipeToSubmit(for: game) == nil {
+                    issues.append(SubmissionIssue(severity: .error, message: "Pass the community check (Community check ▸ Use Install Log, or Run Community Check…)."))
+                }
+                return issues
+            } catch {
+                return [SubmissionIssue(severity: .error, message: error.localizedDescription)]
+            }
+        }
+        return SubmissionPlan.issues(for: game, recipe: CommunityCheck.recipeToSubmit(for: game) ?? game.recipe, repository: repository)
+    }
+
+    /// Passes a launcher game's community check from its install logs (`StagedCheck`).
+    func passCheckFromInstallLog(for game: Game) {
+        guard let engine else { return }
+        do {
+            try engine.passCheckFromInstallLog(for: game)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// The stages a recipe to submit names, from the library's store.
+    func submissionStages(for recipe: Recipe) -> [String: Stage] {
+        engine?.stageStore.stages(for: recipe) ?? [:]
     }
 
     /// Submits a game's recipe as a pull request and records it on the game.
@@ -366,7 +397,7 @@ extension AppModel {
         guard let token = tokenStore.load() else { return .failure(GitHubError.notSignedIn) }
         let recipe = CommunityCheck.recipeToSubmit(for: game) ?? game.recipe
         do {
-            return .success(try await RecipeSubmitter(repository: repository, token: token).target(for: recipe))
+            return .success(try await RecipeSubmitter(repository: repository, token: token).target(for: recipe, stages: submissionStages(for: recipe)))
         } catch {
             return .failure(error)
         }
@@ -444,7 +475,8 @@ extension AppModel {
                 screenshots: engine.sharedCommunityScreenshots(for: current).compactMap { try? Data(contentsOf: $0) }
             )
             let submission = try await submitter.submit(
-                recipe, report: report, hardware: engine.hardware, previous: current.submission, game: details, media: media
+                recipe, report: report, hardware: engine.hardware, previous: current.submission, game: details, media: media,
+                stages: submissionStages(for: recipe)
             ) { message in
                 Task { @MainActor in self.busyMessage = message }
             }

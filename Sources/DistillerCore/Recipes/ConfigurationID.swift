@@ -8,6 +8,10 @@ import Foundation
 ///     <slug>-<8 hex>          guild-wars-2-3f9a1c07
 ///     <slug>-<8 hex>-<n>      a variant (n ≥ 2): the same configuration with other settings
 ///
+/// A staged recipe (a game a launcher installs) takes Wine, graphics and winetricks from its
+/// bottle stage and adds a `stages=` line naming the stages it uses, so the same game under two
+/// Steam setups is two configurations. Recipes without stages keep the seed they had.
+///
 /// The same configuration made on any Mac gets the same ID. Two different configurations of a
 /// game that share the first 8 hex characters use 12. This must compute exactly what the
 /// recipes repository's `scripts/configuration_id.py` does; both check
@@ -20,8 +24,17 @@ public enum ConfigurationID {
     /// Every winetricks component the recipe installs (the prefix's and its winetricks steps,
     /// not hardware overlays'), lowercased, once each, sorted.
     public static func winetricks(_ recipe: Recipe) -> [String] {
-        var verbs = Set((recipe.prefix?.winetricks ?? []).map { $0.lowercased() })
-        for step in recipe.install ?? [] {
+        winetricks(prefix: recipe.prefix, install: recipe.install)
+    }
+
+    /// A bottle stage's winetricks components, as for a recipe.
+    public static func winetricks(_ stage: Stage) -> [String] {
+        winetricks(prefix: stage.prefix, install: stage.install)
+    }
+
+    static func winetricks(prefix: PrefixSpec?, install: [InstallStep]?) -> [String] {
+        var verbs = Set((prefix?.winetricks ?? []).map { $0.lowercased() })
+        for step in install ?? [] {
             if case .winetricks(let list) = step { verbs.formUnion(list.map { $0.lowercased() }) }
         }
         return verbs.sorted()
@@ -40,28 +53,40 @@ public enum ConfigurationID {
         return parts.joined(separator: ",")
     }
 
-    /// The text that's hashed: fixed lines, so both implementations hash the same bytes.
-    public static func seed(_ recipe: Recipe) -> String {
-        let runner = recipe.stack.runner
-        return [
+    /// The text that's hashed: fixed lines, so both implementations hash the same bytes. A
+    /// staged recipe's Wine, graphics and winetricks are its bottle stage's: from `stages` (by
+    /// `<slug>/<id>`) when given, else from the recipe itself, as the library keeps it
+    /// (`StagedRecipe.resolved` copies them in).
+    public static func seed(_ recipe: Recipe, stages: [String: Stage]? = nil) -> String {
+        let uses = (recipe.stages ?? []).map(\.uses)
+        var stack = recipe.stack
+        var verbs = winetricks(recipe)
+        if let first = uses.first, let bottle = stages?[first], let bottleStack = bottle.stack {
+            stack = bottleStack
+            verbs = winetricks(bottle)
+        }
+        let runner = stack.runner
+        var lines = [
             "distiller-configuration \(seedVersion)",
             "game=\(recipe.game.slug)",
             "wine=\(runner.source ?? runner.family)",
             "wine_version=\(runner.version ?? "")",
-            "graphics=\(recipe.stack.graphics.rawValue)",
-            "graphics_version=\(recipe.stack.graphicsVersion ?? "")",
-            "winetricks=\(winetricks(recipe).joined(separator: ","))",
+            "graphics=\(stack.graphics.rawValue)",
+            "graphics_version=\(stack.graphicsVersion ?? "")",
+            "winetricks=\(verbs.joined(separator: ","))",
             "target=\(targetText(recipe.target))",
-        ].joined(separator: "\n") + "\n"
+        ]
+        if !uses.isEmpty { lines.append("stages=\(uses.joined(separator: ","))") }
+        return lines.joined(separator: "\n") + "\n"
     }
 
-    public static func digest(_ recipe: Recipe) -> String {
-        SHA256.hash(data: Data(seed(recipe).utf8)).map { String(format: "%02x", $0) }.joined()
+    public static func digest(_ recipe: Recipe, stages: [String: Stage]? = nil) -> String {
+        SHA256.hash(data: Data(seed(recipe, stages: stages).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The configuration's ID (without a variant number).
-    public static func make(_ recipe: Recipe, length: Int = shortLength) -> String {
-        "\(recipe.game.slug)-\(digest(recipe).prefix(length))"
+    public static func make(_ recipe: Recipe, length: Int = shortLength, stages: [String: Stage]? = nil) -> String {
+        "\(recipe.game.slug)-\(digest(recipe, stages: stages).prefix(length))"
     }
 
     /// The hash part and the variant (1 for the configuration itself) of an ID for the game's
@@ -95,9 +120,9 @@ public enum ConfigurationID {
     }
 
     /// Whether `id` is the recipe's own configuration (any variant of it).
-    public static func describes(_ id: String, _ recipe: Recipe) -> Bool {
+    public static func describes(_ id: String, _ recipe: Recipe, stages: [String: Stage]? = nil) -> Bool {
         guard let parsed = parse(id, slug: recipe.game.slug) else { return false }
-        return digest(recipe).hasPrefix(parsed.hash)
+        return digest(recipe, stages: stages).hasPrefix(parsed.hash)
     }
 
     /// The recipe with its configuration ID: unchanged when its ID already names its

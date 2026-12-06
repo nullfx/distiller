@@ -160,6 +160,10 @@ test("recipes rank by the ranking number and read as their stack", () => {
   const recipe = { runner_family: "winehq", runner_source: "wine-staging", runner_version: "11.21", graphics: "dxvk", graphics_version: "1.10.3", variant: 2, name: "High settings" };
   assert.equal(recipeHeading(recipe, "Guild Wars 2"), "wine-staging 11.21 + DXVK 1.10.3 · variant 2 · High settings");
   assert.equal(recipeHeading({ runner_family: "crossover", graphics: "d3dmetal", variant: 1, name: "Guild Wars 2" }, "Guild Wars 2"), "crossover + D3DMetal");
+  // A game its launcher installs names the launcher it runs in.
+  const staged = { runner_family: "sikarugir", graphics: "dxvk", stages: [{ uses: "steam/steam-3f9a1c07", with: { id: "1086940" } }] };
+  assert.equal(recipeHeading(staged, "Baldur's Gate 3"), "Steam · sikarugir + DXVK");
+  assert.equal(recipeHeading({ ...staged, stages: [{ uses: "example-launcher/example-launcher-bb1f37ed" }] }, "X").split(" · ")[0], "Example Launcher");
   assert.equal(targetSummary({ max_memory_gb: 8 }), "Macs with 8 GB of memory or less");
   assert.equal(targetSummary({ min_memory_gb: 32, chip_tier: ["Max", "Ultra"] }), "Macs with 32 GB of memory or more, Max or Ultra chips");
   assert.equal(targetSummary(null), null);

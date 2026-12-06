@@ -112,7 +112,12 @@ struct SubmitRecipeView: View {
             switch step {
             case .details: detailsPage(game)
             case .installer: installerPage(game)
-            case .check: CommunityCheckSection(game: game)
+            case .check:
+                if game.launchedBy != nil {
+                    LauncherCheckSection(game: game)
+                } else {
+                    CommunityCheckSection(game: game)
+                }
             case .pictures:
                 if CommunityCheck.isCurrent(game) {
                     picturesSection(game)
@@ -354,17 +359,32 @@ struct SubmitRecipeView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let url = pictures.icon, let image = NSImage(contentsOf: url) {
+            // Read again whenever the icon is replaced (the file keeps its path).
+            let revision = model.communityIconRevision
+            if let url = pictures.icon, let image = (try? Data(contentsOf: url)).flatMap(NSImage.init(data:)) {
                 Toggle(isOn: $includeIcon) {
                     HStack(spacing: 10) {
                         Image(nsImage: image).resizable().interpolation(.high).frame(width: 48, height: 48)
+                            .id(revision)
                         VStack(alignment: .leading) {
                             Text("Game icon")
                             Text(target?.gameExists == true
                                  ? "Added only if the catalogue doesn't have an icon for this game yet."
-                                 : "Read from the installed game's program.")
+                                 : "Read from the installed game's program. Not the game's? Choose another below.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                }
+            } else if CommunityCheck.isCurrent(game) {
+                Text("No game icon. Choose one below so the catalogue can show it.").foregroundStyle(.secondary)
+            }
+            if CommunityCheck.isCurrent(game) {
+                HStack {
+                    Button("Choose Icon…") { model.chooseCommunityIcon(for: game) }
+                        .help("An image (PNG, JPEG, .icns, .ico) or a program whose icon is the game's")
+                    if model.engine?.iconURL(for: game) != nil {
+                        Button("Use the Library's Icon") { model.useLibraryIconForCommunity(game) }
+                            .help("The icon \(game.title) has in My Library")
                     }
                 }
             }
@@ -481,6 +501,60 @@ private struct CommunityCheckSection: View {
             Footnote(game.recipe.game.installer == nil
                  ? "Add the game's official installer link (Edit Recipe ▸ Settings ▸ Official installer) first."
                  : "In a new bottle, Distiller \(checkDownloadText(game.recipe.game.installer)), applies this recipe's settings and starts the installer. A panel then follows the test bottle: choose the game's program when it runs (the installer may start it), capture screenshots, and say whether it reached its login or menu. The test bottle is removed afterwards. Large games can take a while.")
+        }
+    }
+}
+
+/// A launcher's game: its check passes from the install logs when they vouch for everything a
+/// run in a fresh bottle would prove (`StagedCheck`).
+private struct LauncherCheckSection: View {
+    @Environment(AppModel.self) private var model
+    let game: Game
+
+    var body: some View {
+        let staged = try? model.engine?.stagedCheck(for: game)
+        let launcherTitle = game.launchedBy?.kind.displayName ?? "The launcher"
+        Section {
+            if let check = game.communityCheck, check.recipe.isStaged {
+                let current = CommunityCheck.isCurrent(game)
+                let when = check.checkedAt.formatted(date: .abbreviated, time: .shortened)
+                Label(current ? (check.fromInstallLog == true ? "Passed from the install log \(when)" : "Passed in a new bottle \(when)")
+                      : "Out of date: the recipe changed since it passed. Check it again.",
+                      systemImage: current ? "checkmark.seal" : "exclamationmark.triangle")
+                    .foregroundStyle(current ? .green : .orange)
+                if let uses = check.recipe.stages {
+                    LabeledContent("Runs through", value: uses.map(\.uses).joined(separator: " ▸ "))
+                }
+                LabeledContent("Configuration", value: check.recipe.id)
+            }
+            if let staged {
+                LabeledContent(launcherTitle, value: Self.describe(staged.launcher, proven: "Set up by Distiller from its installer"))
+                LabeledContent("Game", value: Self.describe(staged.game, proven: "Installed by \(launcherTitle)"))
+                LabeledContent("Played", value: staged.lastPlayed.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Not yet")
+                if staged.passes {
+                    Button(game.communityCheck?.fromInstallLog == true ? "Use Install Log Again" : "Use Install Log") { model.passCheckFromInstallLog(for: game) }
+                        .disabled(model.busyMessage != nil)
+                } else {
+                    ForEach(staged.problems, id: \.self) { problem in
+                        Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+                    }
+                }
+            }
+            Button("Run Community Check…") { model.runCommunityCheck(for: game) }
+                .disabled(model.busyMessage != nil)
+                .help("In a new bottle: set up \(launcherTitle) from its installer, sign in, let it install \(game.title), and start it")
+        } header: {
+            Text("Community check")
+        } footer: {
+            Footnote("\(game.title) runs through \(launcherTitle), so its recipe names \(launcherTitle)'s setup (a bottle stage) instead of its own. When Distiller set \(launcherTitle) up from its installer, \(launcherTitle) installed the game, nothing else was run in that bottle, and you've played it, the install log already shows what a check would, so there's nothing to run again. Otherwise (files copied from another computer, programs run in the bottle by hand), Run Community Check sets \(launcherTitle) up in a new bottle from its installer alone: you sign in there, it installs the game, and you start it. Large games take a while to download.")
+        }
+    }
+
+    static func describe(_ provenance: InstallLog.Provenance, proven: String) -> String {
+        switch provenance {
+        case .recipe, .launcher: return proven
+        case .inferred: return "\(proven) (before Distiller kept install logs)"
+        case .unknown(let why): return "Can't vouch for it: \(why)"
         }
     }
 }

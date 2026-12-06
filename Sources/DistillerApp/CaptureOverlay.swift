@@ -12,16 +12,14 @@ final class CaptureOverlay {
     private let panel: NSPanel
 
     init(capturer: ScreenshotCapturer, expand: @escaping () -> Void) {
-        panel = NSPanel(
+        panel = NonKeyPanel(
             contentRect: NSRect(x: 0, y: 0, width: 60, height: 48),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false
         )
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
+        OverGame.place(panel)
         panel.becomesKeyOnlyIfNeeded = true
+        panel.isMovableByWindowBackground = true
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -37,7 +35,10 @@ final class CaptureOverlay {
 
     private static let frameName = "DistillerCaptureOverlay"
 
-    func show() { panel.orderFrontRegardless() }
+    func show() {
+        panel.orderFrontRegardless()
+        OverGame.shown()
+    }
     func close() { panel.orderOut(nil) }
 }
 
@@ -53,14 +54,24 @@ private struct CaptureOverlayView: View {
             Image(systemName: "line.3.horizontal")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 18, height: 34)
+                .contentShape(Rectangle())
+                // The handle itself starts the drag (a SwiftUI view on top would take the click).
+                .overlay(WindowDragArea())
                 .help("Drag to move")
-            Button { capturer.capture() } label: {
+            // During a timed capture the button shows the countdown and cancels it.
+            Button { capturer.countdown == nil ? capturer.capture() : capturer.cancelCountdown() } label: {
                 ZStack {
-                    Circle().fill(Color.accentColor)
+                    Circle().fill(capturer.countdown == nil ? Color.accentColor : Color.red)
                     if capturer.isCapturing {
                         ProgressView().controlSize(.small)
                     } else if let countdown = capturer.countdown {
-                        Text("\(countdown)").font(.headline.monospacedDigit()).foregroundStyle(.white)
+                        // A stop square, with the seconds left: click to stop it.
+                        VStack(spacing: 1) {
+                            Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold))
+                            Text("\(countdown)").font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        }
+                        .foregroundStyle(.white)
                     } else {
                         Image(systemName: "camera.fill").foregroundStyle(.white)
                     }
@@ -68,8 +79,8 @@ private struct CaptureOverlayView: View {
                 .frame(width: 34, height: 34)
             }
             .buttonStyle(.plain)
-            .disabled(!capturer.canCapture)
-            .help("Capture the game's window")
+            .disabled(capturer.countdown == nil && !capturer.canCapture)
+            .help(capturer.countdown == nil ? "Capture the game's window" : "Cancel the timed capture")
             if !open {
                 Button { pinned = true } label: { Image(systemName: "chevron.right") }
                     .buttonStyle(.plain)
@@ -77,13 +88,22 @@ private struct CaptureOverlayView: View {
                     .help("Show more")
             }
             if open {
-                Button { capturer.capture(after: ScreenshotCapturer.captureDelay) } label: {
-                    Label("\(ScreenshotCapturer.captureDelay) s", systemImage: "timer")
+                if capturer.countdown != nil {
+                    Button { capturer.cancelCountdown() } label: {
+                        Label("Cancel", systemImage: "xmark.circle")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .help("Stop the timed capture; nothing is taken")
+                } else {
+                    Button { capturer.capture(after: ScreenshotCapturer.captureDelay) } label: {
+                        Label("\(ScreenshotCapturer.captureDelay) s", systemImage: "timer")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .disabled(!capturer.canCapture)
+                    .help("Capture in \(ScreenshotCapturer.captureDelay) seconds")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.white)
-                .disabled(!capturer.canCapture)
-                .help("Capture in \(ScreenshotCapturer.captureDelay) seconds")
                 if let last = capturer.thumbnails.last {
                     Image(nsImage: last)
                         .resizable()
@@ -125,6 +145,9 @@ private struct CaptureOverlayView: View {
 /// Dragging here moves the window (the overlay has no title bar).
 private struct WindowDragArea: NSViewRepresentable {
     final class DragView: NSView {
+        // The game is the active app, so the first click on the overlay has to count.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { true }
         override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
     }
     func makeNSView(context: Context) -> DragView { DragView() }

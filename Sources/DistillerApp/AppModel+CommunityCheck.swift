@@ -35,8 +35,16 @@ extension AppModel {
         )
         perform("Running the community check for \(game.title)…") {
             defer { Task { await obtained.removeAll() } }
-            _ = try await engine.runCommunityCheck(for: game, prompts: prompts) { message in
-                Task { @MainActor in self.busyMessage = message }
+            // A launcher's game: the launcher is set up from its stage in the test bottle, and
+            // installs the game there.
+            if game.launchedBy != nil {
+                _ = try await engine.runStagedCommunityCheck(for: game, prompts: prompts) { message in
+                    Task { @MainActor in self.busyMessage = message }
+                }
+            } else {
+                _ = try await engine.runCommunityCheck(for: game, prompts: prompts) { message in
+                    Task { @MainActor in self.busyMessage = message }
+                }
             }
         }
     }

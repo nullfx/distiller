@@ -47,7 +47,7 @@ public enum RecipeLoader {
             throw DistillerError.unsupportedSchema(recipe.schema)
         }
         guard recipe.schema >= recipe.requiredSchema else {
-            throw DistillerError.invalidRecipe("it uses something newer than schema \(recipe.schema) (a publisher's signature, an installer from a download page, or a user_download step), which needs schema: \(recipe.requiredSchema).")
+            throw DistillerError.invalidRecipe("it uses something newer than schema \(recipe.schema) (launcher stages, a target, a pinned graphics version, a publisher's signature, an installer from a download page, or a user_download step), which needs schema: \(recipe.requiredSchema).")
         }
         guard RecipePolicy.isValidSlug(recipe.id) else {
             throw DistillerError.invalidRecipe("id \"\(recipe.id)\" must be 2–64 lowercase letters, digits or hyphens.")
@@ -125,7 +125,22 @@ public enum RecipeLoader {
             }
         }
 
-        if let launch = recipe.launch {
+        for (position, use) in (recipe.stages ?? []).enumerated() where !use.isWellFormed {
+            throw DistillerError.invalidRecipe("stages[\(position)]: \"\(use.uses)\" isn't <launcher>/<stage id>.")
+        }
+        if recipe.stages != nil, recipe.stages?.isEmpty == true {
+            throw DistillerError.invalidRecipe("stages, when given, lists at least the bottle stage.")
+        }
+        if recipe.stack == .inherited, !recipe.isStaged {
+            throw DistillerError.invalidRecipe("missing \"stack\" (only a recipe with stages takes its stack from them).")
+        }
+        if let program = recipe.launch?.program {
+            guard recipe.isStaged else {
+                throw DistillerError.invalidRecipe("launch.program is for games a launcher installs (with stages); use launch.exe.")
+            }
+            try StagedRecipe.checkGamePath(program)
+        }
+        if let launch = recipe.launch, !(recipe.isStaged && launch.exe.isEmpty) {
             _ = try BottlePath.resolve(launch.exe, in: scratch)
             if let workingDir = launch.workingDir {
                 _ = try BottlePath.resolve(workingDir, in: scratch)

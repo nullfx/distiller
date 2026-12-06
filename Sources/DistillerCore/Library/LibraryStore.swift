@@ -27,6 +27,11 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
     /// For a launcher's own entry: how to start it on this Mac (Steam: its view and Friends
     /// status). The player's, never part of a recipe.
     public var launcherOptions: LauncherOptions?
+    /// For a launcher's own entry: the bottle stage (`<slug>/<id>`) it was set up from or last
+    /// matched (`DistillerEngine.bottleStage(for:)`), so its games' recipes name it.
+    public var stage: String?
+    /// How its bottle got the way it is (`InstallLog`), from 1.3.
+    public var installLog: InstallLog?
     /// Steam links as Distiller 1.1 stored them; read once into `launchedBy`.
     var legacySteam: LegacySteamLink?
 
@@ -96,6 +101,8 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
         case shareAskedAt = "share_asked_at"
         case launchedBy = "launched_by"
         case launcherOptions = "launcher_options"
+        case stage
+        case installLog = "install_log"
         case legacySteam = "steam"
         case installerChanged = "installer_changed"
         case communityCheck = "community_check"
@@ -299,6 +306,10 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
     /// The player's recipe when the check started, to say what changed when it's out of
     /// date (`CommunityCheck.changes`). Checks before 1.2.4 don't have it.
     public var sourceRecipe: Recipe?
+    /// A launcher's game that passed from its install logs (`StagedCheck`) rather than a run
+    /// in a fresh bottle: its launcher was set up from its stage, its launcher installed it,
+    /// and it ran. `recipe` is its staged recipe (`DistillerEngine.stagedRecipe`).
+    public var fromInstallLog: Bool?
 
     enum CodingKeys: String, CodingKey {
         case recipe, wine, graphics, captures
@@ -306,6 +317,7 @@ public struct CommunityCheckResult: Codable, Equatable, Sendable {
         case sharedCaptures = "shared_captures"
         case automaticCaptures = "automatic_captures"
         case sourceRecipe = "source_recipe"
+        case fromInstallLog = "from_install_log"
         case checkedAt = "checked_at"
         case sourceFingerprint = "source_fingerprint"
         case installerSHA256 = "installer_sha256"

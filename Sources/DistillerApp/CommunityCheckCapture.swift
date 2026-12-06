@@ -87,10 +87,7 @@ final class CommunityCheckCaptureSession {
             backing: .buffered, defer: false
         )
         panel.title = "Community Check"
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
+        OverGame.place(panel)
         panel.becomesKeyOnlyIfNeeded = true
         panel.standardWindowButton(.closeButton)?.isHidden = true
         panel.sharingType = .none
@@ -101,6 +98,7 @@ final class CommunityCheckCaptureSession {
             panel.setFrameTopLeftPoint(NSPoint(x: screen.maxX - panel.frame.width - 24, y: screen.maxY - 24))
         }
         panel.orderFrontRegardless()
+        OverGame.shown()
         self.panel = panel
         capturer.start()
         refresh = Task { [weak self] in

@@ -55,6 +55,8 @@ public struct DistillerPaths: Sendable {
     public var sources: URL { root.appendingPathComponent("Sources", isDirectory: true) }
     /// Steam games' recipes added before Steam finished installing them (`installSteamGame`).
     public var pendingSteamGames: URL { root.appendingPathComponent("SteamPending", isDirectory: true) }
+    /// Launcher stages the library's games use (`StageStore`): `<launcher slug>/<stage id>.yaml`.
+    public var stages: URL { root.appendingPathComponent("Stages", isDirectory: true) }
 
     /// Locations that can't be used now, such as a drive that isn't connected.
     public var unavailable: [UnavailableStorage] {
