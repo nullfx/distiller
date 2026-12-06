@@ -120,9 +120,9 @@ public enum ConfigurationID {
     }
 
     /// Whether `id` is the recipe's own configuration (any variant of it).
-    public static func describes(_ id: String, _ recipe: Recipe) -> Bool {
+    public static func describes(_ id: String, _ recipe: Recipe, stages: [String: Stage]? = nil) -> Bool {
         guard let parsed = parse(id, slug: recipe.game.slug) else { return false }
-        return digest(recipe).hasPrefix(parsed.hash)
+        return digest(recipe, stages: stages).hasPrefix(parsed.hash)
     }
 
     /// The recipe with its configuration ID: unchanged when its ID already names its

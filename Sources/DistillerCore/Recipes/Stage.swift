@@ -39,14 +39,18 @@ public struct Stage: Codable, Equatable, Sendable {
     public struct Games: Codable, Equatable, Sendable {
         /// A regular expression the launcher's game IDs match, such as `^[0-9]+$`.
         public var id: String
+        /// The program that starts and installs games, when it isn't the launcher's own
+        /// (`launch.exe`): Battle.net starts games through `Battle.net.exe`.
+        public var program: String?
         /// Arguments to the launcher's program that install a game (`steam://install/{id}`).
         public var install: [String]?
         /// Arguments to the launcher's program that start a game (`-applaunch {id}`); the
         /// recipe's own launch arguments follow.
         public var launch: [String]
 
-        public init(id: String, install: [String]? = nil, launch: [String]) {
+        public init(id: String, program: String? = nil, install: [String]? = nil, launch: [String]) {
             self.id = id
+            self.program = program
             self.install = install
             self.launch = launch
         }

@@ -180,7 +180,8 @@ final class SteamLibraryTests: XCTestCase {
         let tf2 = try XCTUnwrap(first.added.first)
         XCTAssertEqual(tf2.bottleID, bottle.id, "It shares Steam's bottle")
         XCTAssertEqual(tf2.launchedBy, LauncherLink(kind: .steam, gameID: "440", launcherID: "steam",
-                                                     program: #"C:\Program Files (x86)\Steam\steamapps\common\Team Fortress 2\tf_win64.exe"#))
+                                                     program: #"C:\Program Files (x86)\Steam\steamapps\common\Team Fortress 2\tf_win64.exe"#,
+                                                     folder: #"C:\Program Files (x86)\Steam\steamapps\common\Team Fortress 2\"#))
         XCTAssertEqual(tf2.recipe.launch, LaunchSpec(exe: SteamLibrary.clientPath, args: ["-applaunch", "440"]))
         XCTAssertEqual(tf2.recipe.game.slug, "team-fortress-2")
         XCTAssertFalse(engine.isSteamLauncher(tf2))

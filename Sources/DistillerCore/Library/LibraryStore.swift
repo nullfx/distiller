@@ -27,6 +27,9 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
     /// For a launcher's own entry: how to start it on this Mac (Steam: its view and Friends
     /// status). The player's, never part of a recipe.
     public var launcherOptions: LauncherOptions?
+    /// For a launcher's own entry: the bottle stage (`<slug>/<id>`) it was set up from or last
+    /// matched (`DistillerEngine.bottleStage(for:)`), so its games' recipes name it.
+    public var stage: String?
     /// Steam links as Distiller 1.1 stored them; read once into `launchedBy`.
     var legacySteam: LegacySteamLink?
 
@@ -96,6 +99,7 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
         case shareAskedAt = "share_asked_at"
         case launchedBy = "launched_by"
         case launcherOptions = "launcher_options"
+        case stage
         case legacySteam = "steam"
         case installerChanged = "installer_changed"
         case communityCheck = "community_check"
