@@ -115,10 +115,7 @@ final class PerformanceRecordingSession {
             backing: .buffered, defer: false
         )
         panel.title = "Record Performance"
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
+        OverGame.place(panel)
         panel.becomesKeyOnlyIfNeeded = true
         // The close button does what Done does (stops a recording and saves it first).
         let delegate = PanelCloseButton { [weak self] in self?.close() }

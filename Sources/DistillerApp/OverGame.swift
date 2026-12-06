@@ -1,0 +1,50 @@
+import AppKit
+
+/// Distiller's floating panels that sit over a running game (capture, community check,
+/// performance): above full-screen games, on every Space, and kept in front.
+///
+/// Wine's Mac driver raises full-screen game windows above the menu bar, and a game that
+/// changes the display mode captures the display, which puts a shield over everything below
+/// `CGShieldingWindowLevel`. So the panels go just above that, and are brought to the front
+/// again every second or so, since games re-order their own windows as they run.
+@MainActor
+enum OverGame {
+    static let level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 1)
+
+    private final class Weak { weak var panel: NSPanel?; init(_ panel: NSPanel) { self.panel = panel } }
+    private static var panels: [Weak] = []
+    private static var timer: Timer?
+
+    /// Puts `panel` over games and keeps it there while it's shown.
+    static func place(_ panel: NSPanel) {
+        panel.level = level
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panels.removeAll { $0.panel == nil || $0.panel === panel }
+        panels.append(Weak(panel))
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in
+            MainActor.assumeIsolated { keepInFront() }
+        }
+    }
+
+    private static func keepInFront() {
+        panels.removeAll { $0.panel == nil }
+        for entry in panels {
+            guard let panel = entry.panel, panel.isVisible, !panel.isMiniaturized else { continue }
+            panel.orderFrontRegardless()
+        }
+        if panels.isEmpty {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+}
+
+/// A panel that never takes keyboard focus: clicking it leaves the game focused (games running
+/// full screen minimize when they lose it).
+final class NonKeyPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}

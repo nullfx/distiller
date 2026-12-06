@@ -87,10 +87,7 @@ final class CommunityCheckCaptureSession {
             backing: .buffered, defer: false
         )
         panel.title = "Community Check"
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
+        OverGame.place(panel)
         panel.becomesKeyOnlyIfNeeded = true
         panel.standardWindowButton(.closeButton)?.isHidden = true
         panel.sharingType = .none

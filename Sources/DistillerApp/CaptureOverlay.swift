@@ -12,16 +12,14 @@ final class CaptureOverlay {
     private let panel: NSPanel
 
     init(capturer: ScreenshotCapturer, expand: @escaping () -> Void) {
-        panel = NSPanel(
+        panel = NonKeyPanel(
             contentRect: NSRect(x: 0, y: 0, width: 60, height: 48),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false
         )
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
+        OverGame.place(panel)
         panel.becomesKeyOnlyIfNeeded = true
+        panel.isMovableByWindowBackground = true
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -53,6 +51,10 @@ private struct CaptureOverlayView: View {
             Image(systemName: "line.3.horizontal")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 18, height: 34)
+                .contentShape(Rectangle())
+                // The handle itself starts the drag (a SwiftUI view on top would take the click).
+                .overlay(WindowDragArea())
                 .help("Drag to move")
             Button { capturer.capture() } label: {
                 ZStack {
@@ -125,6 +127,9 @@ private struct CaptureOverlayView: View {
 /// Dragging here moves the window (the overlay has no title bar).
 private struct WindowDragArea: NSViewRepresentable {
     final class DragView: NSView {
+        // The game is the active app, so the first click on the overlay has to count.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { true }
         override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
     }
     func makeNSView(context: Context) -> DragView { DragView() }
