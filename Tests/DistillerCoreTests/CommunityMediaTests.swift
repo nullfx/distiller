@@ -76,6 +76,45 @@ final class CommunityMediaTests: XCTestCase {
         XCTAssertNil(CommunityMedia.screenshot(from: Self.image(width: 200, height: 150)), "Too small")
     }
 
+    /// A game drawing at a smaller size than its window: its picture in the bottom-left
+    /// corner, black bars above and to the right (as Guild Wars' OpenGL window did).
+    static func barred(width: Int, height: Int, top: Int, right: Int, fill: CGFloat = 0.6) -> CGImage {
+        let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )!
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(red: fill, green: fill * 0.8, blue: fill * 0.5, alpha: 1))
+        // CoreGraphics draws from the bottom-left.
+        context.fill(CGRect(x: 0, y: 0, width: width - right, height: height - top))
+        return context.makeImage()!
+    }
+
+    func testBlackBarsAreTrimmed() throws {
+        let trimmed = CommunityMedia.trimmingBlackBorders(Self.barred(width: 1920, height: 1034, top: 71, right: 131))
+        XCTAssertEqual(trimmed.width, 1789)
+        XCTAssertEqual(trimmed.height, 963)
+        // Through the whole screenshot path.
+        let output = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, Self.barred(width: 1920, height: 1034, top: 71, right: 131), nil)
+        CGImageDestinationFinalize(destination)
+        let jpeg = try XCTUnwrap(CommunityMedia.screenshot(from: output as Data))
+        XCTAssertEqual(Self.properties(jpeg).width, 1789)
+        XCTAssertEqual(Self.properties(jpeg).height, 963)
+    }
+
+    func testDarkScenesAndThinLinesStay() throws {
+        // Very dark, but not black: a night scene keeps its edges.
+        let dark = Self.barred(width: 800, height: 450, top: 0, right: 0, fill: 0.05)
+        XCTAssertEqual(CommunityMedia.trimmingBlackBorders(dark).width, 800)
+        // A thin black line isn't a bar.
+        XCTAssertEqual(CommunityMedia.trimmingBlackBorders(Self.barred(width: 800, height: 450, top: 4, right: 3)).height, 450)
+        // Mostly black: kept as it is, not cut down to a sliver.
+        XCTAssertEqual(CommunityMedia.trimmingBlackBorders(Self.barred(width: 800, height: 450, top: 400, right: 0)).height, 450)
+    }
+
     func testFlatPicturesAreBlank() throws {
         XCTAssertTrue(CommunityMedia.isMostlyBlank(Self.image(width: 640, height: 360)), "One colour")
         let context = CGContext(
