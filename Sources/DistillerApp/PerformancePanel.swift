@@ -107,6 +107,7 @@ final class PerformanceRecordingSession {
     func show() {
         if let panel {
             panel.orderFrontRegardless()
+            OverGame.shown()
             return
         }
         let panel = NSPanel(
@@ -128,6 +129,7 @@ final class PerformanceRecordingSession {
             panel.setFrameTopLeftPoint(NSPoint(x: screen.maxX - panel.frame.width - 24, y: screen.maxY - 24))
         }
         panel.orderFrontRegardless()
+        OverGame.shown()
         self.panel = panel
         refresh = Task { [weak self] in
             while !Task.isCancelled {

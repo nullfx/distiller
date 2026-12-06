@@ -35,7 +35,10 @@ final class CaptureOverlay {
 
     private static let frameName = "DistillerCaptureOverlay"
 
-    func show() { panel.orderFrontRegardless() }
+    func show() {
+        panel.orderFrontRegardless()
+        OverGame.shown()
+    }
     func close() { panel.orderOut(nil) }
 }
 

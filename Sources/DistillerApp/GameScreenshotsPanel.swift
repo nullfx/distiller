@@ -36,6 +36,7 @@ final class GameScreenshotsSession {
         if let open {
             open.capturer.hideOverlay()
             open.panel?.orderFrontRegardless()
+            OverGame.shown()
             return
         }
         guard !ScreenshotCapturer.isOpen else {
@@ -86,6 +87,7 @@ final class GameScreenshotsSession {
             panel.setFrameTopLeftPoint(NSPoint(x: screen.maxX - panel.frame.width - 24, y: screen.maxY - 24))
         }
         panel.orderFrontRegardless()
+        OverGame.shown()
         self.panel = panel
         capturer.start()
     }

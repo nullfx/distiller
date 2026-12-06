@@ -98,6 +98,7 @@ final class CommunityCheckCaptureSession {
             panel.setFrameTopLeftPoint(NSPoint(x: screen.maxX - panel.frame.width - 24, y: screen.maxY - 24))
         }
         panel.orderFrontRegardless()
+        OverGame.shown()
         self.panel = panel
         capturer.start()
         refresh = Task { [weak self] in
