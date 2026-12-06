@@ -59,6 +59,7 @@ extension AppModel {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try engine.setCommunityCheckIcon(for: game, from: url)
+            communityIconRevision += 1
             reload()
         } catch {
             errorMessage = error.localizedDescription
@@ -70,6 +71,7 @@ extension AppModel {
         guard let engine, let url = engine.iconURL(for: game) else { return }
         do {
             try engine.setCommunityCheckIcon(for: game, from: url)
+            communityIconRevision += 1
             reload()
         } catch {
             errorMessage = error.localizedDescription

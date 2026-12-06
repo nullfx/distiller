@@ -68,6 +68,9 @@ final class AppModel {
     /// Shown in the status bar while long work runs.
     var busyMessage: String?
     var errorMessage: String?
+    /// Goes up whenever a submission's icon file is replaced (same path, new picture), so
+    /// views showing it read it again.
+    var communityIconRevision = 0
     /// What the Logs folder holds (Settings ▸ Storage ▸ Logs), and the last cleanup's result.
     var logUsage: LogCleaner.Usage?
     var logCleanupMessage: String?

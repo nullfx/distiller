@@ -359,10 +359,13 @@ struct SubmitRecipeView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // Read again whenever the icon is replaced (the file keeps its path).
+            let revision = model.communityIconRevision
             if let url = pictures.icon, let image = (try? Data(contentsOf: url)).flatMap(NSImage.init(data:)) {
                 Toggle(isOn: $includeIcon) {
                     HStack(spacing: 10) {
                         Image(nsImage: image).resizable().interpolation(.high).frame(width: 48, height: 48)
+                            .id(revision)
                         VStack(alignment: .leading) {
                             Text("Game icon")
                             Text(target?.gameExists == true
