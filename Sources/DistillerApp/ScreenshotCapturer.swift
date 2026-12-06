@@ -205,12 +205,16 @@ struct CaptureControls: View {
         VStack(alignment: .leading, spacing: 10) {
             if !capturer.hasScreenRecording {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Capturing needs Screen Recording permission for this copy of Distiller. Turn it on (remove and re-add Distiller if it's already on); it applies after Distiller restarts. Until then, use the game's own screenshot key.", systemImage: "exclamationmark.triangle")
+                    Label("Capturing needs Screen Recording permission for this copy of Distiller. Turn it on; if it's on already, Reset Permission and allow it again. It applies after Distiller restarts. Until then, use the game's own screenshot key.", systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Open Privacy Settings") { ScreenRecordingAccess.openSettings() }
-                        .controlSize(.small)
+                    HStack {
+                        Button("Open Privacy Settings") { ScreenRecordingAccess.openSettings() }
+                        Button("Reset Permission") { ScreenRecordingAccess.reset() }
+                            .help("For when Distiller is switched on in the list but can't capture: another copy of Distiller (a different version or build) was the one allowed")
+                    }
+                    .controlSize(.small)
                 }
             }
 

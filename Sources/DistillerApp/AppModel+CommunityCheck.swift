@@ -16,6 +16,9 @@ extension AppModel {
                 return
             case .alertSecondButtonReturn:
                 break
+            case .alertThirdButtonReturn:
+                ScreenRecordingAccess.reset()
+                return
             default:
                 return
             }
@@ -55,12 +58,13 @@ extension AppModel {
         alert.informativeText = """
             To capture the game's window during the check, Distiller needs Screen Recording permission. macOS ties that permission to the app's signature, so a rebuilt or updated copy of Distiller can need it again even when Distiller is already switched on in the list.
 
-            Open Privacy Settings, turn Distiller on (if it's already on, remove it with − and add it again), then quit and reopen Distiller and start the check again.
+            Open Privacy Settings and turn Distiller on, then quit and reopen Distiller and start the check again. If it's on already, Reset Permission clears it so you can allow this copy.
 
             You can also continue without it: screenshots the game saves itself, with its own screenshot key, are still collected.
             """
         alert.addButton(withTitle: "Open Privacy Settings")
         alert.addButton(withTitle: "Continue Without Captures")
+        alert.addButton(withTitle: "Reset Permission")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal()
     }
