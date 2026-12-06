@@ -14,4 +14,39 @@ enum ScreenRecordingAccess {
             NSWorkspace.shared.open(url)
         }
     }
+
+    /// Clears Distiller's Screen Recording entry (`tccutil reset ScreenCapture`), for when the
+    /// list shows it switched on but it doesn't apply: macOS keeps one entry per app ID, tied to
+    /// the signature of the copy that was allowed, so another copy (a release and a local
+    /// build, or an update signed differently) isn't covered. macOS then asks again; the answer
+    /// applies once Distiller is reopened, which this offers to do.
+    @MainActor
+    static func reset() {
+        let identifier = Bundle.main.bundleIdentifier ?? "com.nullfx.distiller"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "ScreenCapture", identifier]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let alert = NSAlert()
+        do {
+            try process.run()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { throw CocoaError(.executableLoad) }
+        } catch {
+            alert.messageText = "Distiller couldn't reset its Screen Recording permission"
+            alert.informativeText = "Open Privacy Settings, select Distiller in Screen & System Audio Recording and remove it with −, then add it again with + and reopen Distiller."
+            alert.addButton(withTitle: "Open Privacy Settings")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() == .alertFirstButtonReturn { openSettings() }
+            return
+        }
+        // macOS asks again now; the answer applies to this copy once it's reopened.
+        _ = CGRequestScreenCaptureAccess()
+        alert.messageText = "Screen Recording permission reset"
+        alert.informativeText = "Allow Distiller when macOS asks (or switch it on in Privacy Settings), then quit and reopen Distiller so the permission applies to this copy."
+        alert.addButton(withTitle: "Quit Distiller")
+        alert.addButton(withTitle: "Later")
+        if alert.runModal() == .alertFirstButtonReturn { NSApp.terminate(nil) }
+    }
 }
