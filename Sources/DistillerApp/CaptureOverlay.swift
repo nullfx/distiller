@@ -66,7 +66,12 @@ private struct CaptureOverlayView: View {
                     if capturer.isCapturing {
                         ProgressView().controlSize(.small)
                     } else if let countdown = capturer.countdown {
-                        Text("\(countdown)").font(.headline.monospacedDigit()).foregroundStyle(.white)
+                        // A stop square, with the seconds left: click to stop it.
+                        VStack(spacing: 1) {
+                            Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold))
+                            Text("\(countdown)").font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        }
+                        .foregroundStyle(.white)
                     } else {
                         Image(systemName: "camera.fill").foregroundStyle(.white)
                     }
