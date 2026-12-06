@@ -289,6 +289,12 @@ struct RecipeCommunityCheck: AsyncParsableCommand {
             (started by the installer, or by you from the list of installed programs) and has \
             reached its login or menu, answer y and choose its program. \
             A pass is saved with the game; `distiller recipe submit` then submits that checked recipe.
+
+            A game Steam or Battle.net installed passes from its install log when Distiller set the \
+            launcher up from its installer, the launcher installed the game, nothing else ran in that \
+            bottle and the game has been played. Otherwise the launcher is set up from its stage in a \
+            new bottle and started to install the game: sign in there, let it download, start the game, \
+            then answer y.
             """
     )
 
