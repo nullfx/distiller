@@ -9,12 +9,13 @@ Local builds (`Scripts/bundle-app.sh`) use `VERSION` as it stands. Released buil
 
 Releases are built by GitHub Actions (`.github/workflows/release.yml`) when you run the workflow by hand on `main` and approve it. The workflow does the following:
 
-1. Works out the version (`Scripts/next-version.sh`) and builds `Distiller.app` for Apple silicon with it. The build number is the workflow's run number.
-2. Signs the app and its `distiller` helper with a **Developer ID Application** certificate, using the hardened runtime and a secure timestamp.
-3. Notarizes the app with Apple and staples the ticket to it.
-4. Packs it in a disk image (`Distiller-1.0.3.dmg`) with an Applications shortcut, then signs, notarizes and staples the image too.
-5. Tags the commit `v<version>`. This happens only after a successful build, so a rejected or failed run leaves no tag.
-6. Publishes a GitHub Release with the disk image twice, as `Distiller-1.0.3.dmg` and as `Distiller.dmg`, plus `SHA256SUMS.txt`. The release notes start with install instructions, followed by notes generated from the merged pull requests.
+1. Runs the tests (`test.yml`) and the CodeQL code scan (`codeql.yml`). If either fails, the run stops there: nothing is signed, tagged or published. (They also run on every pull request, but not again after merging.)
+2. Works out the version (`Scripts/next-version.sh`) and builds `Distiller.app` for Apple silicon with it. The build number is the workflow's run number.
+3. Signs the app and its `distiller` helper with a **Developer ID Application** certificate, using the hardened runtime and a secure timestamp.
+4. Notarizes the app with Apple and staples the ticket to it.
+5. Packs it in a disk image (`Distiller-1.0.3.dmg`) with an Applications shortcut, then signs, notarizes and staples the image too.
+6. Tags the commit `v<version>`. This happens only after a successful build, so a rejected or failed run leaves no tag.
+7. Publishes a GitHub Release with the disk image twice, as `Distiller-1.0.3.dmg` and as `Distiller.dmg`, plus `SHA256SUMS.txt`. The release notes start with install instructions, followed by notes generated from the merged pull requests.
 
 The website and README link to `https://github.com/nullfx/distiller/releases/latest/download/Distiller.dmg`. GitHub redirects that address to `Distiller.dmg` in the newest release that isn't a pre-release, so the links never need updating. Keep the file name `Distiller.dmg`.
 
