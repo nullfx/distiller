@@ -52,8 +52,9 @@ public enum CommunityMedia {
     /// Nil when it's too small to begin with.
     public static func screenshot(from data: Data) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              image.width >= screenshotMinWidth, image.height >= 1 else { return nil }
+              let original = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let image = trimmingBlackBorders(original)
+        guard image.width >= screenshotMinWidth, image.height >= 1 else { return nil }
         var width = min(image.width, screenshotMaxWidth)
         while width >= screenshotMinWidth {
             let height = max(1, Int((Double(image.height) * Double(width) / Double(image.width)).rounded()))
@@ -67,6 +68,53 @@ public enum CommunityMedia {
         }
         return nil
     }
+
+    /// The picture without solid black bars along its edges: a game drawing at a smaller size
+    /// than its window (an OpenGL game whose window grew leaves the top and right black). An
+    /// edge is trimmed only when at least `minBorder` pixels of it are black all the way
+    /// across, and only while at least half the picture's width and height remain, so dark
+    /// scenes keep their edges.
+    public static func trimmingBlackBorders(_ image: CGImage) -> CGImage {
+        let width = image.width, height = image.height
+        guard width > 0, height > 0 else { return image }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return image }
+        // Rows from the top of the picture (the buffer's first row is the top).
+        func black(_ x: Int, _ y: Int) -> Bool {
+            let i = (y * width + x) * 4
+            return max(pixels[i], pixels[i + 1], pixels[i + 2]) <= blackLevel
+        }
+        let step = 4
+        func rowIsBlack(_ y: Int) -> Bool { stride(from: 0, to: width, by: step).allSatisfy { black($0, y) } }
+        func columnIsBlack(_ x: Int) -> Bool { stride(from: 0, to: height, by: step).allSatisfy { black(x, $0) } }
+        var top = 0, bottom = height - 1, left = 0, right = width - 1
+        while top < bottom, rowIsBlack(top) { top += 1 }
+        while bottom > top, rowIsBlack(bottom) { bottom -= 1 }
+        while left < right, columnIsBlack(left) { left += 1 }
+        while right > left, columnIsBlack(right) { right -= 1 }
+        // Only bars, not a few dark pixels; and never most of the picture.
+        if top < minBorder { top = 0 }
+        if height - 1 - bottom < minBorder { bottom = height - 1 }
+        if left < minBorder { left = 0 }
+        if width - 1 - right < minBorder { right = width - 1 }
+        let kept = CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
+        guard kept.width < CGFloat(width) || kept.height < CGFloat(height),
+              kept.width * 2 >= CGFloat(width), kept.height * 2 >= CGFloat(height) else { return image }
+        return image.cropping(to: kept) ?? image
+    }
+
+    /// Pixels at or below this (each of red, green and blue, 0–255) count as black bars.
+    static let blackLevel: UInt8 = 8
+    /// The narrowest bar trimmed, in pixels.
+    static let minBorder = 8
 
     /// Whether a picture is nearly one flat colour (a black loading screen, a blank window):
     /// not worth keeping as an automatic capture. Measured on a small grey copy.
