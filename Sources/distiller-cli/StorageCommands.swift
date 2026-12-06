@@ -343,6 +343,21 @@ struct RecipeCommunityCheck: AsyncParsableCommand {
                 }
             }
         })
+        // A launcher's game: from its install logs when they vouch for it, else in a new bottle
+        // with the launcher set up from its stage.
+        if entry.launchedBy != nil {
+            let staged = try engine.stagedCheck(for: entry)
+            if staged.passes {
+                let passed = try engine.passCheckFromInstallLog(for: entry)
+                print("Community check passed from the install log: \(entry.launchedBy!.kind.displayName) was set up from its installer, it installed \(entry.title), and the game has run. Configuration \(passed.communityCheck?.recipe.id ?? "?").")
+                return
+            }
+            for problem in staged.problems { print(problem) }
+            print("Checking in a new bottle instead: sign in to the launcher there and let it install the game.")
+            let updated = try await engine.runStagedCommunityCheck(for: entry, prompts: prompts, keepBottle: keepBottle) { print($0) }
+            print("Community check passed. Configuration \(updated.communityCheck?.recipe.id ?? "?").")
+            return
+        }
         let updated = try await engine.runCommunityCheck(for: entry, prompts: prompts, keepBottle: keepBottle) { print($0) }
         if let check = updated.communityCheck {
             print("Community check passed. Installer \(check.installerSigner.map { "signed by \($0)" } ?? "SHA-256: \(check.installerSHA256)"). Launches \(check.recipe.launch?.exe ?? "?").")

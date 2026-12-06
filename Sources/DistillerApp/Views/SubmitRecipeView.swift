@@ -500,10 +500,11 @@ private struct LauncherCheckSection: View {
         let staged = try? model.engine?.stagedCheck(for: game)
         let launcherTitle = game.launchedBy?.kind.displayName ?? "The launcher"
         Section {
-            if let check = game.communityCheck, check.fromInstallLog == true {
+            if let check = game.communityCheck, check.recipe.isStaged {
                 let current = CommunityCheck.isCurrent(game)
-                Label(current ? "Passed from the install log \(check.checkedAt.formatted(date: .abbreviated, time: .shortened))"
-                      : "Out of date: the recipe changed since it passed. Use the install log again.",
+                let when = check.checkedAt.formatted(date: .abbreviated, time: .shortened)
+                Label(current ? (check.fromInstallLog == true ? "Passed from the install log \(when)" : "Passed in a new bottle \(when)")
+                      : "Out of date: the recipe changed since it passed. Check it again.",
                       systemImage: current ? "checkmark.seal" : "exclamationmark.triangle")
                     .foregroundStyle(current ? .green : .orange)
                 if let uses = check.recipe.stages {
@@ -524,10 +525,13 @@ private struct LauncherCheckSection: View {
                     }
                 }
             }
+            Button("Run Community Check…") { model.runCommunityCheck(for: game) }
+                .disabled(model.busyMessage != nil)
+                .help("In a new bottle: set up \(launcherTitle) from its installer, sign in, let it install \(game.title), and start it")
         } header: {
             Text("Community check")
         } footer: {
-            Footnote("\(game.title) runs through \(launcherTitle), so its recipe names \(launcherTitle)'s setup (a bottle stage) instead of its own. When Distiller set \(launcherTitle) up from its installer, \(launcherTitle) installed the game, nothing else was run in that bottle, and you've played it, the install log already shows what a check would, so there's nothing to run again.")
+            Footnote("\(game.title) runs through \(launcherTitle), so its recipe names \(launcherTitle)'s setup (a bottle stage) instead of its own. When Distiller set \(launcherTitle) up from its installer, \(launcherTitle) installed the game, nothing else was run in that bottle, and you've played it, the install log already shows what a check would, so there's nothing to run again. Otherwise (files copied from another computer, programs run in the bottle by hand), Run Community Check sets \(launcherTitle) up in a new bottle from its installer alone: you sign in there, it installs the game, and you start it. Large games take a while to download.")
         }
     }
 

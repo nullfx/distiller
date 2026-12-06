@@ -116,9 +116,10 @@ public enum SubmissionChecklist {
 
         case .check:
             if game.launchedBy != nil {
-                guard let check = game.communityCheck, check.fromInstallLog == true else { return (.needed, "Use the install log") }
+                guard let check = game.communityCheck, check.recipe.isStaged else { return (.needed, "Use the install log or run the check") }
                 guard CommunityCheck.isCurrent(game) else { return (.outOfDate, "The recipe changed since it passed") }
-                return (.done, "From the install log, \(check.checkedAt.formatted(date: .abbreviated, time: .omitted))")
+                let date = check.checkedAt.formatted(date: .abbreviated, time: .omitted)
+                return (.done, check.fromInstallLog == true ? "From the install log, \(date)" : "Passed \(date)")
             }
             guard game.recipe.game.installer != nil else { return (.needed, "Needs the installer link first") }
             guard let check = game.communityCheck else { return (.needed, "Not run yet") }

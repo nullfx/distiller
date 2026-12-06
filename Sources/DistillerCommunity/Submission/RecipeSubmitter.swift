@@ -168,8 +168,10 @@ public enum SubmissionPlan {
                 error("\(stage.launcher.title)'s setup may only download its official installer, with nothing of your own.")
             }
         }
-        for problem in check.problems { error(problem) }
-        if !check.launcher.isProven || !check.game.isProven {
+        // A full check in a fresh bottle stands in for what the logs can't vouch for.
+        let fullCheck = game.communityCheck.map { $0.fromInstallLog != true } == true && CommunityCheck.isCurrent(game)
+        if !fullCheck { for problem in check.problems { error(problem) } }
+        if !fullCheck, !check.launcher.isProven || !check.game.isProven {
             error("Run the community check: Distiller sets up \(stages.values.first { $0.kind == .bottle }?.launcher.title ?? "the launcher") in a fresh bottle from its installer, you sign in, it installs \(game.title), and the game starts.")
         }
         if recipe.game.slug.hasPrefix("example-") {

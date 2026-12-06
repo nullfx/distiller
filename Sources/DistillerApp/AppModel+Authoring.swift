@@ -365,7 +365,7 @@ extension AppModel {
                 stages.merge(engine.stageStore.stages(for: recipe)) { current, _ in current }
                 var issues = SubmissionPlan.stagedIssues(for: game, recipe: recipe, stages: stages, check: try engine.stagedCheck(for: game), repository: repository)
                 if CommunityCheck.recipeToSubmit(for: game) == nil {
-                    issues.append(SubmissionIssue(severity: .error, message: "Pass the community check (Community check ▸ Use Install Log)."))
+                    issues.append(SubmissionIssue(severity: .error, message: "Pass the community check (Community check ▸ Use Install Log, or Run Community Check…)."))
                 }
                 return issues
             } catch {
