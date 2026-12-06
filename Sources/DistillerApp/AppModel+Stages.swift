@@ -44,6 +44,38 @@ extension AppModel {
         }
     }
 
+    /// Picks the icon a submission shares: an image, or a program's icon, starting in the
+    /// game's folder.
+    func chooseCommunityIcon(for game: Game) {
+        guard let engine else { return }
+        let panel = NSOpenPanel()
+        panel.message = "Choose \(game.title)'s icon: an image, or the game's program (.exe)."
+        panel.allowedContentTypes = [.image, .icns, .ico, .exe]
+        if let folder = engine.installFolderURL(of: game) {
+            panel.directoryURL = folder
+        } else if let bottle = try? engine.bottles.bottle(id: game.bottleID) {
+            panel.directoryURL = engine.bottles.prefix(of: bottle).appendingPathComponent("drive_c")
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try engine.setCommunityCheckIcon(for: game, from: url)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Shares the icon the game has in the library.
+    func useLibraryIconForCommunity(_ game: Game) {
+        guard let engine, let url = engine.iconURL(for: game) else { return }
+        do {
+            try engine.setCommunityCheckIcon(for: game, from: url)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     private func confirmLauncherSetup(_ bottle: Stage, for recipe: Recipe) -> Bool {
         let stack = bottle.stack.map { "\($0.runner.source ?? $0.runner.family) \($0.runner.version ?? "") with \($0.graphics.displayName)" } ?? ""
         let alert = NSAlert()

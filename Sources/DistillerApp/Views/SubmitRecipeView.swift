@@ -359,7 +359,7 @@ struct SubmitRecipeView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let url = pictures.icon, let image = NSImage(contentsOf: url) {
+            if let url = pictures.icon, let image = (try? Data(contentsOf: url)).flatMap(NSImage.init(data:)) {
                 Toggle(isOn: $includeIcon) {
                     HStack(spacing: 10) {
                         Image(nsImage: image).resizable().interpolation(.high).frame(width: 48, height: 48)
@@ -367,9 +367,21 @@ struct SubmitRecipeView: View {
                             Text("Game icon")
                             Text(target?.gameExists == true
                                  ? "Added only if the catalogue doesn't have an icon for this game yet."
-                                 : "Read from the installed game's program.")
+                                 : "Read from the installed game's program. Not the game's? Choose another below.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                }
+            } else if CommunityCheck.isCurrent(game) {
+                Text("No game icon. Choose one below so the catalogue can show it.").foregroundStyle(.secondary)
+            }
+            if CommunityCheck.isCurrent(game) {
+                HStack {
+                    Button("Choose Icon…") { model.chooseCommunityIcon(for: game) }
+                        .help("An image (PNG, JPEG, .icns, .ico) or a program whose icon is the game's")
+                    if model.engine?.iconURL(for: game) != nil {
+                        Button("Use the Library's Icon") { model.useLibraryIconForCommunity(game) }
+                            .help("The icon \(game.title) has in My Library")
                     }
                 }
             }

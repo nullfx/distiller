@@ -111,6 +111,30 @@ extension DistillerEngine {
 
     // MARK: Community check pictures
 
+    /// Replaces the icon a submission shares (the community check's) with one from an image
+    /// (PNG, JPEG, .icns, .ico, …) or a program's icon (.exe), such as the game's own when the
+    /// check read the launcher's.
+    @discardableResult
+    public func setCommunityCheckIcon(for game: Game, from source: URL) throws -> Game {
+        var updated = (try? library.game(id: game.id)) ?? game
+        guard var check = updated.communityCheck else {
+            throw DistillerError.setupFailed("Run the community check first: the icon goes with it.")
+        }
+        let data = try Data(contentsOf: source)
+        let imageData = source.pathExtension.lowercased() == "exe" ? PEIcon.ico(fromExecutableData: data) : data
+        guard let imageData, let png = PEIcon.png(fromImageData: imageData) ?? (source.pathExtension.lowercased() == "png" ? data : nil),
+              let icon = CommunityMedia.icon(from: png) else {
+            throw DistillerError.invalidRecipe("no icon or image could be read from \(source.lastPathComponent).")
+        }
+        let media = communityMediaFolder(for: updated)
+        try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+        try icon.write(to: media.appendingPathComponent(CommunityMedia.iconFile), options: .atomic)
+        check.hasIcon = true
+        updated.communityCheck = check
+        try library.upsert(updated)
+        return updated
+    }
+
     func communityMediaFolder(for game: Game) -> URL {
         paths.communityMedia.appendingPathComponent(game.id, isDirectory: true)
     }

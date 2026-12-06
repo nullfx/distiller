@@ -85,8 +85,14 @@ extension DistillerEngine {
         case .cancelled:
             throw DistillerError.setupFailed("The community check was cancelled.")
         }
-        let (icon, captures, automaticCaptures) = try saveCheckMedia(
+        var (icon, captures, automaticCaptures) = try saveCheckMedia(
             for: game, program: chosen, screenshots: screenshots, automatic: automatic, prefix: prefix, since: startedAt)
+        // The program chosen may be the launcher's own (Steam's icon); the library's icon is
+        // the game's, read from its own program.
+        if let libraryIcon = iconURL(for: game), let data = try? Data(contentsOf: libraryIcon), let gameIcon = CommunityMedia.icon(from: data) {
+            try gameIcon.write(to: communityMediaFolder(for: game).appendingPathComponent(CommunityMedia.iconFile), options: .atomic)
+            icon = gameIcon
+        }
 
         var check = CommunityCheckResult(
             checkedAt: Date(),
