@@ -103,7 +103,7 @@ struct ComponentsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "components",
         abstract: "Manage Wine builds, graphics layers and winetricks.",
-        subcommands: [List.self, Check.self, Update.self, Use.self, Clean.self, Updates.self, Import.self, ImportGPTK.self],
+        subcommands: [List.self, Check.self, Update.self, Use.self, Keep.self, Skip.self, Clean.self, Updates.self, Import.self, ImportGPTK.self],
         defaultSubcommand: List.self
     )
 
@@ -114,13 +114,15 @@ struct ComponentsCommand: AsyncParsableCommand {
             let engine = try makeEngine()
             let components = engine.components.installed()
             let active = Set(engine.components.activeComponents().map(\.id))
+            let kept = engine.components.keptVersions()
             if components.isEmpty {
                 print("No components yet. Import a Wine build with: distiller components import <folder> --kind wine …")
                 return
             }
             for component in components {
                 let extra = component.manifest.family ?? component.manifest.provides?.rawValue ?? ""
-                let state = active.contains(component.id) ? "active" : ""
+                let state = [active.contains(component.id) ? "active" : nil, kept.contains(component.id) ? "kept" : nil]
+                    .compactMap { $0 }.joined(separator: ", ")
                 print("\(component.manifest.kind.rawValue)\t\(component.id)\t\(component.manifest.arch.rawValue)\t\(extra)\t\(component.manifest.displayName)\t\(state)")
             }
         }

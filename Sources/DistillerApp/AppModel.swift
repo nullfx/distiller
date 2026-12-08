@@ -90,6 +90,8 @@ final class AppModel {
     /// The active version of each component, and old versions nothing needs, as of the last reload.
     var activeComponentIDs: Set<String> = []
     var unusedComponents: [InstalledComponent] = []
+    /// Components' catalogue: every source and imported component with its versions.
+    var componentListings: [ComponentListing] = []
     /// Games that stay on a component version, by component id ("wine-staging@11.21").
     var keptForGames: [String: [String]] = [:]
     var componentUpdateMessage: String?
@@ -188,6 +190,8 @@ final class AppModel {
         if needs != libraryNeeds { libraryNeeds = needs }
         activeComponentIDs = Set(engine.components.activeComponents().map(\.id))
         unusedComponents = engine.unusedComponents()
+        let listings = engine.componentListings()
+        if listings != componentListings { componentListings = listings }
         var kept: [String: [String]] = [:]
         for game in games {
             guard let stayOn = (try? engine.bottles.bottle(id: game.bottleID))?.stayOn else { continue }
