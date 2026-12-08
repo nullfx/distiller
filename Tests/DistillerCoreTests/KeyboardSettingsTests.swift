@@ -122,5 +122,11 @@ final class KeyboardSettingsTests: XCTestCase {
 
         XCTAssertNil(try engine.setDPI(96, for: game).dpi, "96 is the default: nothing kept")
         XCTAssertFalse(try String(contentsOf: prefix.appendingPathComponent("user.reg"), encoding: .utf8).contains("LogPixels"))
+
+        // A bottle without a Distiller DPI keeps whatever it has (set with Wine's own tools).
+        let fromWinecfg = UserRegistryFile.setting([("LogPixels", .dword(120))], key: #"Control Panel\Desktop"#, in: header, now: now)
+        try fromWinecfg.write(to: prefix.appendingPathComponent("user.reg"), atomically: true, encoding: .utf8)
+        engine.applyDPI(of: try engine.bottles.bottle(id: bottle.id), to: prefix)
+        XCTAssertEqual(try String(contentsOf: prefix.appendingPathComponent("user.reg"), encoding: .utf8), fromWinecfg, "Launches leave it alone")
     }
 }

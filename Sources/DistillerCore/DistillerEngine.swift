@@ -321,10 +321,14 @@ public final class DistillerEngine: @unchecked Sendable {
 
     /// The bottle's DPI (`Bottle.dpi`), written into its user.reg before every launch and run
     /// (`HKEY_CURRENT_USER\Control Panel\Desktop`, `LogPixels`), like the keyboard settings; a
-    /// bottle that's running picks it up at its next start. No DPI removes the value, so Wine's
-    /// default applies.
+    /// bottle that's running picks it up at its next start. A bottle without one is left alone,
+    /// so Wine's default (96), or a value set with Wine's own tools, stays as it is.
     public func applyDPI(of bottle: Bottle, to prefix: URL) {
-        let value: UserRegistryFile.Value = bottle.dpi.map { .dword(UInt32(clamping: $0)) } ?? .delete
+        guard let dpi = bottle.dpi else { return }
+        writeDPI(.dword(UInt32(clamping: dpi)), to: prefix)
+    }
+
+    func writeDPI(_ value: UserRegistryFile.Value, to prefix: URL) {
         _ = try? UserRegistryFile.set([("LogPixels", value)], key: #"Control Panel\Desktop"#,
                                       in: prefix.appendingPathComponent("user.reg"))
     }
@@ -339,7 +343,8 @@ public final class DistillerEngine: @unchecked Sendable {
         var bottle = try bottles.bottle(id: game.bottleID)
         bottle.dpi = dpi == 96 ? nil : dpi
         try bottles.save(bottle)
-        applyDPI(of: bottle, to: bottles.prefix(of: bottle))
+        // Back to the default: the value goes now, when the player asks; launches leave it alone.
+        writeDPI(bottle.dpi.map { .dword(UInt32(clamping: $0)) } ?? .delete, to: bottles.prefix(of: bottle))
         return bottle
     }
 
