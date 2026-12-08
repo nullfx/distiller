@@ -105,10 +105,34 @@ public final class DistillerEngine: @unchecked Sendable {
         }
         var graphics: InstalledComponent?
         if resolved.graphics != .wined3d {
-            graphics = try graphicsLayer(resolved.graphics, version: resolved.graphicsVersion, for: bottle)
+            graphics = try graphicsLayer(resolved.graphics, version: resolved.graphicsVersion, build: resolved.graphicsBuild,
+                                         wine: wine, for: bottle)
         }
+        // A Wine build's own layer is already in it: nothing to merge.
+        if let graphics, BundledGraphics.isBundled(graphics) { return (wine, graphics) }
         let composed = try StackComposer.compose(wine: wine, graphics: graphics, store: components)
         return (composed, graphics)
+    }
+
+    /// The graphics layer for a game: the build the player chose on this Mac
+    /// (`LocalOverrides.graphicsBuild`: a version, or the one included with `wine`), else
+    /// `graphicsLayer(_:version:for:)`.
+    func graphicsLayer(_ backend: GraphicsBackend, version: String?, build: String?, wine: InstalledComponent,
+                       for bottle: Bottle?) throws -> InstalledComponent {
+        switch build {
+        case nil:
+            return try graphicsLayer(backend, version: version, for: bottle)
+        case BundledGraphics.build?:
+            guard let layer = BundledGraphics.layer(backend, in: wine) else {
+                throw DistillerError.componentNotFound("\(backend.displayName) included with \(wine.manifest.displayName) (it doesn't include one; choose another build in the game's Versions)")
+            }
+            return layer
+        case let chosen?:
+            guard let layer = components.graphicsLayer(backend, version: chosen) else {
+                throw DistillerError.componentNotFound("\(backend.displayName) \(chosen), chosen for this game")
+            }
+            return layer
+        }
     }
 
     /// The graphics layer for `backend`: the version `bottle` stays on, if it stays on one of
