@@ -250,11 +250,21 @@ export function rankRecipes(recipes) {
   });
 }
 
-/** "wine-staging 11.21 + DXVK 1.10.3": the stack a recipe names. */
+const EXTRA_NAMES = { dgvoodoo2: "dgVoodoo2", moltenvk: "MoltenVK" };
+
+/** A wrapper's or Vulkan driver's tag as a name ("dgVoodoo2"), with its version when pinned. */
+export function extraName(tag, version) {
+  if (!tag) return "";
+  return [EXTRA_NAMES[tag] ?? String(tag), version].filter(Boolean).join(" ");
+}
+
+/** "wine-staging 11.21 + DXVK 1.10.3": the stack a recipe names, with its Direct3D wrapper and
+ *  Vulkan driver when it uses them ("crossover + DXMT + dgVoodoo2"). */
 export function stackLabel(recipe) {
   const wine = [recipe?.runner_source ?? recipe?.runner_family, recipe?.runner_version].filter(Boolean).join(" ");
   const layer = [graphicsName(recipe?.graphics), recipe?.graphics_version].filter(Boolean).join(" ");
-  return `${wine} + ${layer}`;
+  const extras = [extraName(recipe?.wrapper, recipe?.wrapper_version), extraName(recipe?.vulkan_driver, recipe?.vulkan_driver_version)].filter(Boolean);
+  return [wine, layer, ...extras].join(" + ");
 }
 
 const LAUNCHER_NAMES = { steam: "Steam", "battle-net": "Battle.net" };
@@ -367,6 +377,8 @@ export function describeRecipe(recipe) {
     lines.push(["Wine", `${wineFamilyName(stack.runner.family)}${pinned}${source}`]);
   }
   if (stack.graphics) lines.push(["Graphics", `${graphicsName(stack.graphics)}${stack.graphics_version ? ` ${stack.graphics_version}` : ""}`]);
+  if (stack.wrapper) lines.push(["Older Direct3D", extraName(stack.wrapper, stack.wrapper_version)]);
+  if (stack.vulkan_driver) lines.push(["Vulkan driver", extraName(stack.vulkan_driver, stack.vulkan_driver_version)]);
   const target = targetSummary(recipe?.target);
   if (target) lines.push(["Built for", target]);
   if (stack.sync) lines.push(["Sync", String(stack.sync)]);

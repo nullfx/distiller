@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   CATALOGUE_BASE, chipFamily, coverPath, describeHardwareKey, describeRecipe, facets, filterGames,
   highlightYAML, installLink, mediaURL, officialInstaller, openLink, rankRecipes, recipeRawURL, recipeSourceURL, safeHttpsURL, sortGames, scoreInfo, reportScore,
-  isConfigurationOf, recipeHeading, targetSummary, galleryPictures, MAX_GALLERY_PICTURES,
+  isConfigurationOf, recipeHeading, targetSummary, galleryPictures, MAX_GALLERY_PICTURES, stackLabel, extraName,
 } from "../assets/catalogue-data.js";
 
 const games = [
@@ -181,4 +181,14 @@ test("a game's gallery shows every recipe's cover first and stops at nine", () =
   assert.deepEqual(many.map((p) => p.path), Array.from({ length: 9 }, (_, n) => `media/g/r${n + 1}/1.jpg`));
   assert.deepEqual(galleryPictures([]), []);
   assert.deepEqual(galleryPictures(undefined), []);
+});
+
+test("a recipe's Direct3D wrapper and Vulkan driver are part of its stack", () => {
+  assert.equal(stackLabel({ runner_family: "crossover", graphics: "dxmt", wrapper: "dgvoodoo2", wrapper_version: "2.87.6" }).endsWith(" + dgVoodoo2 2.87.6"), true);
+  assert.equal(stackLabel({ runner_family: "winehq", graphics: "dxvk", vulkan_driver: "moltenvk" }).endsWith(" + MoltenVK"), true);
+  assert.equal(stackLabel({ runner_family: "winehq", graphics: "dxvk" }).split(" + ").length, 2, "nothing added without them");
+  assert.equal(extraName("some-wrapper", "1.0"), "some-wrapper 1.0", "others by their tag");
+  const lines = Object.fromEntries(describeRecipe({ stack: { runner: { family: "crossover" }, graphics: "dxmt", wrapper: "dgvoodoo2", vulkan_driver: "moltenvk", vulkan_driver_version: "1.4.2" } }));
+  assert.equal(lines["Older Direct3D"], "dgVoodoo2");
+  assert.equal(lines["Vulkan driver"], "MoltenVK 1.4.2");
 });

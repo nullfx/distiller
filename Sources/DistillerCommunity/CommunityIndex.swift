@@ -124,6 +124,11 @@ public struct IndexRecipe: Codable, Equatable, Sendable, Identifiable {
     public var runnerSource: String?
     public var runnerVersion: String?
     public var graphicsVersion: String?
+    /// Schema 6: a Direct3D wrapper and a Vulkan driver (source tags) and their pinned versions.
+    public var wrapper: String?
+    public var wrapperVersion: String?
+    public var vulkanDriver: String?
+    public var vulkanDriverVersion: String?
     public var winetricks: [String]?
     public var target: RecipeTarget?
     public var summary: ReportSummary
@@ -143,6 +148,10 @@ public struct IndexRecipe: Codable, Equatable, Sendable, Identifiable {
         case runnerSource = "runner_source"
         case runnerVersion = "runner_version"
         case graphicsVersion = "graphics_version"
+        case wrapper
+        case wrapperVersion = "wrapper_version"
+        case vulkanDriver = "vulkan_driver"
+        case vulkanDriverVersion = "vulkan_driver_version"
     }
 
     /// For a game a launcher installs: the launcher it runs in ("Steam"), from its bottle stage.
@@ -156,7 +165,10 @@ public struct IndexRecipe: Codable, Equatable, Sendable, Identifiable {
     public var stackLabel: String {
         let wine = [runnerSource ?? runnerFamily, runnerVersion].compactMap { $0 }.joined(separator: " ")
         let layer = [GraphicsBackend(rawValue: graphics)?.displayName ?? graphics, graphicsVersion].compactMap { $0 }.joined(separator: " ")
-        return "\(wine) + \(layer)"
+        let extras = [(wrapper, wrapperVersion), (vulkanDriver, vulkanDriverVersion)].compactMap { tag, version in
+            tag.map { GameTrial.extraName($0 + (version.map { "@\($0)" } ?? "")) }
+        }
+        return ([wine, layer] + extras).joined(separator: " + ")
     }
 
     /// A heading for lists: its stack, its variant number after the first, and its name when it

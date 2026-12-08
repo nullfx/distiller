@@ -7,6 +7,8 @@ extension ComponentSource.Kind {
         case .wine: return .wine
         case .graphics: return .graphics
         case .winetricks: return .winetricks
+        case .wrapper: return .wrapper
+        case .vulkan: return .vulkan
         }
     }
 }
@@ -80,7 +82,12 @@ public struct ComponentListing: Identifiable, Equatable, Sendable {
             switch source.kind {
             case .wine: parts.append("\(source.family) family\(source.recommended == true ? ", recommended" : "")")
             case .graphics: if let backend = source.provides.backend { parts.append(backend.displayName) }
-            case .winetricks: break
+            case .winetricks, .vulkan: break
+            case .wrapper:
+                let apis = (source.provides.accepts ?? []).map { $0 == "ddraw" ? "DirectDraw" : $0 == "glide" ? "Glide" : $0.uppercased().replacingOccurrences(of: "D3D", with: "Direct3D ") }
+                if let outputs = source.provides.outputs {
+                    parts.append("\(apis.joined(separator: ", ")) → \(outputs.uppercased().replacingOccurrences(of: "D3D", with: "Direct3D "))")
+                }
             }
         } else if let manifest = versions.first?.installed?.manifest {
             parts.append("Imported from your files")

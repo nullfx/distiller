@@ -967,8 +967,8 @@ struct GameSetupsCommand: AsyncParsableCommand {
             let engine = try makeEngine()
             let game = try GameSetupsCommand.game(game, engine: engine)
             let records = engine.performanceRecords(for: game.id)
-            func best(_ wine: String, _ layer: String?) -> String {
-                guard let top = records.filter({ $0.wine == wine && $0.graphics == layer }).map(\.summary).max(by: { $0.fpsAverage < $1.fpsAverage }) else {
+            func best(_ wine: String, _ layer: String?, _ extras: [String]?) -> String {
+                guard let top = records.filter({ $0.wine == wine && $0.graphics == layer && ($0.extras ?? []) == (extras ?? []) }).map(\.summary).max(by: { $0.fpsAverage < $1.fpsAverage }) else {
                     return "not recorded"
                 }
                 return "best \(Int(top.fpsAverage.rounded())) FPS, 1% low \(Int(top.fps1PercentLow.rounded()))"
@@ -976,15 +976,18 @@ struct GameSetupsCommand: AsyncParsableCommand {
             if let stack = try? engine.selectStack(for: game) {
                 let wine = stack.wine.manifest.composedFrom?.first ?? stack.wine.id
                 let graphics = stack.graphics?.manifest.displayName ?? GraphicsBackend.wined3d.displayName
-                print("(the game's)\t\(wine) + \(graphics)\t\(best(wine, stack.graphics?.id))")
+                let extras = engine.extraIDs(for: game)
+                let names = ([wine, graphics] + (extras ?? []).map { $0.replacingOccurrences(of: "@", with: " ") }).joined(separator: " + ")
+                print("(the game's)\t\(names)\t\(best(wine, stack.graphics?.id, extras))")
             }
             let sharing = engine.gamesSharingSetup(with: game)
             if !sharing.isEmpty {
                 print("These are \(engine.trialOwner(for: game).title)'s setups; using one also changes: " + sharing.map(\.title).joined(separator: ", "))
             }
             for trial in engine.trialOwner(for: game).trials ?? [] {
-                let layer = (try? engine.selectStack(for: engine.trialGame(game, trial)))?.graphics?.id
-                print("\(trial.id)\t\(trial.label)\t\(best(trial.wine, layer))")
+                let played = engine.trialGame(game, trial)
+                let layer = (try? engine.selectStack(for: played))?.graphics?.id
+                print("\(trial.id)\t\(trial.label)\t\(best(trial.wine, layer, engine.extraIDs(for: played)))")
             }
         }
     }
@@ -1018,6 +1021,8 @@ struct GameSetupsCommand: AsyncParsableCommand {
         @Option(help: "The Wine build, id@version (see: distiller games setups wines).") var wine: String
         @Option(help: "wined3d, dxvk, dxmt or d3dmetal.") var graphics: GraphicsBackend = .wined3d
         @Option(help: "Which build of the graphics layer: a version, or 'bundled' for the one the Wine build includes (see: distiller games setups builds).") var build: String?
+        @Option(help: "A Direct3D wrapper for older games, tag or tag@version, such as dgvoodoo2 (see: distiller sources list).") var wrapper: String?
+        @Option(help: "A Vulkan driver instead of the Wine build's, tag or tag@version, such as moltenvk@1.4.2.") var vulkanDriver: String?
         @Flag(help: "Install the recipe again into a fresh bottle instead of copying the game's bottle.") var reinstall = false
 
         func run() async throws {
@@ -1028,7 +1033,9 @@ struct GameSetupsCommand: AsyncParsableCommand {
             }
             var supplied = UserSupplied()
             if reinstall { supplied = (try? engine.rebuildItems(for: game)) ?? UserSupplied() }
-            let trial = try await engine.createTrial(for: game, wine: choice, graphics: graphics, graphicsBuild: build, reinstall: reinstall, supplied: supplied) { print("  \($0)") }
+            let trial = try await engine.createTrial(for: game, wine: choice, graphics: graphics, graphicsBuild: build,
+                                                     wrapper: wrapper, vulkanDriver: vulkanDriver,
+                                                     reinstall: reinstall, supplied: supplied) { print("  \($0)") }
             print("Made \(trial.label) (\(trial.id)). Play it with: distiller games setups play \(game.id) \(trial.id)")
         }
     }

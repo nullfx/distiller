@@ -36,6 +36,12 @@ public struct ResolvedRecipe: Codable, Equatable, Sendable {
     /// The graphics layer's pinned version (`stack.graphics_version`), when the layer is still
     /// the recipe's own (an overlay or override that switches layers drops it).
     public var graphicsVersion: String? = nil
+    /// The Direct3D wrapper and Vulkan driver the recipe uses (`StackSpec.wrapper`,
+    /// `StackSpec.vulkanDriver`), with their pinned versions.
+    public var wrapper: String? = nil
+    public var wrapperVersion: String? = nil
+    public var vulkanDriver: String? = nil
+    public var vulkanDriverVersion: String? = nil
     /// The build the player chose on this Mac (`LocalOverrides.graphicsBuild`): a version, or
     /// `BundledGraphics.build`.
     public var graphicsBuild: String? = nil
@@ -79,6 +85,10 @@ public enum RecipeResolver {
             appliedOverlayNotes: []
         )
         result.graphicsVersion = recipe.stack.graphicsVersion
+        result.wrapper = recipe.stack.wrapper
+        result.wrapperVersion = recipe.stack.wrapperVersion
+        result.vulkanDriver = recipe.stack.vulkanDriver
+        result.vulkanDriverVersion = recipe.stack.vulkanDriverVersion
 
         for (index, overlay) in (recipe.overlays ?? []).enumerated() where OverlayMatcher.matches(overlay.when, hardware) {
             if let stack = overlay.stack {

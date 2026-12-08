@@ -24,8 +24,9 @@ public enum CPUArch: String, Codable, CaseIterable, Sendable {
 /// A shareable, declarative description of how to install and run one game.
 /// The JSON Schema in the distiller-recipes repository is the reference for this format.
 public struct Recipe: Codable, Equatable, Sendable {
-    /// The newest recipe schema this version of Distiller reads: 5, which has launcher stages.
-    public static let supportedSchema = 5
+    /// The newest recipe schema this version of Distiller reads: 6, which has a Direct3D wrapper
+    /// and a Vulkan driver (`stack.wrapper`, `stack.vulkan_driver`).
+    public static let supportedSchema = 6
     /// The schema of every recipe shared with the community: 4, which has configuration IDs
     /// (`ConfigurationID`), `target` and `stack.graphics_version`; 5 for a staged recipe
     /// (`sharedSchemaVersion`), so Distiller 1.2 still reads every other one.
@@ -105,7 +106,9 @@ public struct Recipe: Codable, Equatable, Sendable {
     }
 
     /// The schema it's shared with: 5 if it has stages, else `sharedSchema`.
-    public var sharedSchemaVersion: Int { isStaged ? 5 : Recipe.sharedSchema }
+    /// 6 if it uses a wrapper or Vulkan driver, so versions of Distiller that can't apply them
+    /// refuse it rather than run the game without them.
+    public var sharedSchemaVersion: Int { isStaged ? 5 : stack.hasExtras ? 6 : Recipe.sharedSchema }
 
     /// Whether the recipe runs through launcher stages (schema 5).
     public var isStaged: Bool { !(stages ?? []).isEmpty }
@@ -219,18 +222,39 @@ public struct StackSpec: Codable, Equatable, Hashable, Sendable {
     /// Pins an exact version of the graphics layer, as its source lists it (schema 4).
     public var graphicsVersion: String?
     public var sync: SyncMode?
+    /// Schema 6: a Direct3D wrapper's source tag (components/wrapper/), such as dgvoodoo2, that
+    /// takes the game's older graphics API to what `graphics` takes. Part of the configuration.
+    public var wrapper: String?
+    /// Pins the wrapper's version, as its source lists it.
+    public var wrapperVersion: String?
+    /// Schema 6: a Vulkan driver's source tag (components/vulkan/), such as moltenvk, used
+    /// instead of the Wine build's. Part of the configuration.
+    public var vulkanDriver: String?
+    /// Pins the Vulkan driver's version, as its source lists it.
+    public var vulkanDriverVersion: String?
 
     enum CodingKeys: String, CodingKey {
-        case runner, graphics, sync
+        case runner, graphics, sync, wrapper
         case graphicsVersion = "graphics_version"
+        case wrapperVersion = "wrapper_version"
+        case vulkanDriver = "vulkan_driver"
+        case vulkanDriverVersion = "vulkan_driver_version"
     }
 
-    public init(runner: RunnerRequirement, graphics: GraphicsBackend, graphicsVersion: String? = nil, sync: SyncMode? = nil) {
+    public init(runner: RunnerRequirement, graphics: GraphicsBackend, graphicsVersion: String? = nil, sync: SyncMode? = nil,
+                wrapper: String? = nil, wrapperVersion: String? = nil, vulkanDriver: String? = nil, vulkanDriverVersion: String? = nil) {
         self.runner = runner
         self.graphics = graphics
         self.graphicsVersion = graphicsVersion
         self.sync = sync
+        self.wrapper = wrapper
+        self.wrapperVersion = wrapperVersion
+        self.vulkanDriver = vulkanDriver
+        self.vulkanDriverVersion = vulkanDriverVersion
     }
+
+    /// Whether it uses a wrapper or a Vulkan driver (schema 6).
+    public var hasExtras: Bool { wrapper != nil || vulkanDriver != nil }
 
     /// The stack of a staged recipe as shared: its bottle stage's, which isn't in the file.
     public static let inherited = StackSpec(runner: RunnerRequirement(family: "inherited"), graphics: .wined3d)
@@ -527,12 +551,14 @@ public struct StringList: Codable, Equatable, Sendable, ExpressibleByArrayLitera
 }
 
 extension Recipe {
-    /// The oldest schema that can describe this recipe: 4 if it has a target or pins a graphics
+    /// The oldest schema that can describe this recipe: 6 if it uses a wrapper or Vulkan driver, 5
+    /// if it has stages, 4 if it has a target or pins a graphics
     /// layer's version, 3 if a download carries both a checksum
     /// and a signer (either may pass), 2 if anything is verified by a publisher's signature (a
     /// `signer` download, or an installer that `updates`), else 1.
     public var requiredSchema: Int {
         if isStaged { return 5 }
+        if stack.hasExtras { return 6 }
         if target != nil || stack.graphicsVersion != nil { return 4 }
         let both = (install ?? []).contains { step in
             switch step {

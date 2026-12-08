@@ -202,7 +202,8 @@ struct RecipeWorkshopView: View {
             RecipeSettingsSections(
                 settings: $settings,
                 availableGraphics: model.availableGraphics,
-                showsArguments: !launchPath.isEmpty
+                showsArguments: !launchPath.isEmpty,
+                allowsExtras: game.launchedBy == nil && !(model.engine?.isLauncher(game) ?? false)
             )
         }
         .formStyle(.grouped)

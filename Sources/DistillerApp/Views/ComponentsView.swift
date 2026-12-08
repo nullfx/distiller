@@ -144,6 +144,8 @@ struct ComponentsView: View {
         case .wine: return "No Wine builds are known yet. Import one from the Add Component menu."
         case .graphics: return "Import D3DMetal from Apple's Game Porting Toolkit from the Add Component menu."
         case .winetricks: return "No winetricks source is known yet."
+        case .wrapper: return "No Direct3D wrappers are known yet. They take older games' DirectDraw and Direct3D 8 or 9 to Direct3D 11 for the graphics layer."
+        case .vulkan: return "No Vulkan drivers are known yet. Wine builds ship their own."
         }
     }
 }

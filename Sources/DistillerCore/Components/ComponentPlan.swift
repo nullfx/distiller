@@ -4,7 +4,7 @@ import Foundation
 /// or winetricks, and what Distiller will do about it.
 public struct ComponentNeed: Identifiable, Equatable, Sendable {
     public enum Kind: String, Sendable {
-        case wine, graphics, winetricks
+        case wine, graphics, winetricks, wrapper, vulkan
     }
 
     public enum State: Equatable, Sendable {
@@ -99,6 +99,8 @@ extension DistillerEngine {
         let sources = componentSources
         var needs = [wine ?? wineNeed(resolved.runner, sources: sources)]
         if let graphics = graphicsNeed(resolved.graphics, version: resolved.graphicsVersion, sources: sources) { needs.append(graphics) }
+        if let tag = resolved.wrapper { needs.append(extraNeed(.wrapper, tag: tag, version: resolved.wrapperVersion, sources: sources)) }
+        if let tag = resolved.vulkanDriver { needs.append(extraNeed(.vulkan, tag: tag, version: resolved.vulkanDriverVersion, sources: sources)) }
         if !resolved.winetricks.isEmpty {
             if let installed = components.winetricks() {
                 needs.append(ComponentNeed(kind: .winetricks, title: "winetricks", state: .installed(installed.manifest.displayName)))
@@ -157,6 +159,25 @@ extension DistillerEngine {
                   let listed = sources.source(tag: build.manifest.id)?.listedVersion(build.manifest.version) else { return true }
             return listed.problem == nil
         }
+    }
+
+    /// A Direct3D wrapper or Vulkan driver the recipe names: installed (the pinned version, or
+    /// any), else the pinned or newest usable version its source lists.
+    func extraNeed(_ kind: ComponentKind, tag: String, version pinned: String?, sources: ComponentSources) -> ComponentNeed {
+        let needKind: ComponentNeed.Kind = kind == .wrapper ? .wrapper : .vulkan
+        let source = sources.source(tag: tag)
+        let title = [source?.name ?? tag, pinned].compactMap { $0 }.joined(separator: " ")
+        if let installed = try? installedExtra(kind, tag: tag, version: pinned) {
+            return ComponentNeed(kind: needKind, title: title, state: .installed(installed.manifest.displayName))
+        }
+        guard let source, source.kind.componentKind == kind else {
+            return ComponentNeed(kind: needKind, title: title, state: .unavailable("The recipe uses \(tag), which no \(kind == .wrapper ? "Direct3D wrapper" : "Vulkan driver") source provides. Refresh the published sources (distiller sources refresh)."))
+        }
+        let version = pinned.map { source.listedVersion($0) } ?? EnvironmentSetup.versionToInstall(of: source)
+        guard let version else {
+            return ComponentNeed(kind: needKind, title: title, state: .unavailable("\(source.name) doesn't list \(pinned.map { "version \($0)" } ?? "a version to download"). Refresh the published sources (distiller sources refresh)."))
+        }
+        return ComponentNeed(kind: needKind, title: title, state: .download(source, version))
     }
 
     func graphicsNeed(_ backend: GraphicsBackend, version pinned: String? = nil, sources: ComponentSources) -> ComponentNeed? {
