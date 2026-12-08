@@ -202,7 +202,8 @@ struct RecipeWorkshopView: View {
             RecipeSettingsSections(
                 settings: $settings,
                 availableGraphics: model.availableGraphics,
-                showsArguments: !launchPath.isEmpty
+                showsArguments: !launchPath.isEmpty,
+                textSizeGame: game.launchedBy == nil ? game : nil
             )
         }
         .formStyle(.grouped)
@@ -278,7 +279,6 @@ struct RecipeWorkshopView: View {
             RebuildSection(game: game)
             SetupsSection(game: game)
             GameVersionsSection(game: game)
-            DPISection(game: game)
             Section("Wine tools") {
                 ForEach(WineTool.allCases, id: \.self) { tool in
                     Button(tool.displayName) { model.runTool(tool, for: game) }
