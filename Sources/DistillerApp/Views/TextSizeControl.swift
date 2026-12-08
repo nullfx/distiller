@@ -12,6 +12,9 @@ struct TextSizeControl: View {
     let retina: Bool
     /// The DPI being edited (Save applies it).
     @Binding var value: Int
+    /// The field's text: each keystroke that makes a DPI in range sets `value` at once, so the
+    /// form sees the change without Return.
+    @State private var text = ""
 
     static let sample = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua."
 
@@ -41,11 +44,19 @@ struct TextSizeControl: View {
                 Slider(value: slider, in: range, step: 12)
                 .labelsHidden()
                 .frame(maxWidth: .infinity)
-                TextField("DPI", value: Binding(get: { value }, set: { value = min(max($0, Bottle.dpiRange.lowerBound), Bottle.dpiRange.upperBound) }),
-                          format: .number)
+                TextField("DPI", text: $text)
                     .labelsHidden()
                     .frame(width: 52)
                     .multilineTextAlignment(.trailing)
+                    .onChange(of: text) {
+                        if let typed = Int(text.trimmingCharacters(in: .whitespaces)), Bottle.dpiRange.contains(typed), typed != value {
+                            value = typed
+                        }
+                    }
+                    // Leaving the field (or Return) with something out of range shows the DPI in use.
+                    .onSubmit { text = String(value) }
+                    .onChange(of: value) { if Int(text) != value { text = String(value) } }
+                    .onAppear { text = String(value) }
                 Text("DPI").foregroundStyle(.secondary)
             }
             HStack {
