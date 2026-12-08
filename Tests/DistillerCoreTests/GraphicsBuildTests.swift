@@ -86,8 +86,11 @@ final class GraphicsBuildTests: XCTestCase {
 
         let wine = try XCTUnwrap(engine.trialWines().first { $0.id == "wine-staging@11.21" })
         let builds = engine.trialGraphicsBuilds(.dxvk, wine: wine)
-        XCTAssertNil(builds.first?.build, "The usual version comes first")
-        XCTAssertTrue(builds.contains { $0.build == "1.10.1" && $0.isInstalled })
+        XCTAssertNil(builds.first?.build, "The latest version comes first")
+        XCTAssertTrue(builds.first?.displayName.hasPrefix("Latest version (") == true)
+        XCTAssertTrue(builds.contains { $0.build == "1.10.1" && $0.isInstalled && $0.displayName == "Stay on dxvk-macos 1.10.1" })
+        XCTAssertEqual(engine.trialIncludedLayer(.dxvk, wine: wine), .none(wine: "wine-staging 11.21"))
+        XCTAssertNil(engine.trialIncludedLayer(.wined3d, wine: wine))
         XCTAssertFalse(builds.contains { $0.build == BundledGraphics.build }, "This Wine includes no DXVK")
         XCTAssertEqual(engine.trialGraphicsBuilds(.wined3d, wine: wine), [], "WineD3D is part of Wine")
 
@@ -109,6 +112,7 @@ final class GraphicsBuildTests: XCTestCase {
         let game = try game(family: "sikarugir", wine: "engine@10.0_8", graphics: .dxmt)
         let wine = try XCTUnwrap(engine.trialWines().first { $0.id == "engine@10.0_8" })
         XCTAssertEqual(engine.trialGraphicsBuilds(.dxmt, wine: wine).last?.build, BundledGraphics.build)
+        XCTAssertEqual(engine.trialIncludedLayer(.dxmt, wine: wine), .included(wine: "engine 10.0_8"))
 
         let trial = try await engine.createTrial(for: game, wine: wine, graphics: .dxmt, graphicsBuild: BundledGraphics.build)
         XCTAssertTrue(trial.label.hasSuffix("(included with the Wine)"))

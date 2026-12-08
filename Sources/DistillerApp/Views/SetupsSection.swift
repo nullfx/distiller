@@ -159,12 +159,25 @@ private struct TrySetupSheet: View {
     let sharing: [Game]
     @State private var wineID: String?
     @State private var graphics: GraphicsBackend = .wined3d
-    /// `GameTrial.graphicsBuild`: nil for the usual version.
+    /// `GameTrial.graphicsBuild`: nil for the latest version (follows updates).
     @State private var graphicsBuild: String?
 
     private var wines: [TrialWine] { model.engine?.trialWines() ?? [] }
     private var wine: TrialWine? { wines.first { $0.id == wineID } }
     private var builds: [TrialGraphicsBuild] { model.engine?.trialGraphicsBuilds(graphics, wine: wine) ?? [] }
+    private var included: TrialIncludedLayer? { model.engine?.trialIncludedLayer(graphics, wine: wine) }
+
+    /// Says whether the chosen Wine ships its own build of the layer, so the choice is visible
+    /// even when it isn't there.
+    private var includedNote: String? {
+        let layer = graphics.displayName
+        switch included {
+        case .included(let wine)?: return "\(wine) ships its own \(layer): choose it under Included with \(wine) to compare it with the separate builds."
+        case .none(let wine)?: return "\(wine) doesn't ship its own \(layer), so only separate builds are listed."
+        case .unknown(let wine)?: return "Whether \(wine) ships its own \(layer) shows once it's installed (try it once with a separate build)."
+        case nil: return wine == nil ? "Choose a Wine build to see whether it ships its own \(layer)." : nil
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -188,11 +201,24 @@ private struct TrySetupSheet: View {
                 }
                 if graphics != .wined3d {
                     Picker("Build", selection: $graphicsBuild) {
-                        ForEach(builds) { build in
-                            Text(build.problem == nil ? build.displayName : "\(build.displayName) (known problem)").tag(build.build)
+                        Section("Separate downloads") {
+                            ForEach(builds.filter { $0.build != BundledGraphics.build }) { build in
+                                Text(build.problem == nil ? build.displayName : "\(build.displayName) (known problem)").tag(build.build)
+                            }
+                        }
+                        if case .included(let name)? = included {
+                            Section("Included with \(name)") {
+                                ForEach(builds.filter { $0.build == BundledGraphics.build }) { build in
+                                    Text(build.displayName).tag(build.build)
+                                }
+                            }
                         }
                     }
-                    .help("Which build of \(graphics.displayName) to try: another version, or the one included with the Wine build when it has one, which its publisher may have tuned for it.")
+                    .help("Latest version follows updates; Stay on keeps one version. A Wine build that ships its own \(graphics.displayName), which its publisher may have tuned for it, is listed under Included with.")
+                    if let includedNote {
+                        Text(includedNote).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -203,7 +229,7 @@ private struct TrySetupSheet: View {
                     .font(.caption).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("DXMT and D3DMetal need a CrossOver-based Wine, such as Sikarugir's. D3DMetal comes from your own Game Porting Toolkit download. A Wine build's own layer is offered under Build once that Wine is installed. Anything missing is downloaded from its publisher and checked first.")
+            Text("DXMT and D3DMetal need a CrossOver-based Wine, such as Sikarugir's. D3DMetal comes from your own Game Porting Toolkit download. Anything missing is downloaded from its publisher and checked first.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {

@@ -1005,7 +1005,7 @@ struct GameSetupsCommand: AsyncParsableCommand {
             let engine = try makeEngine()
             let choice = wine.flatMap { id in engine.trialWines().first { $0.id == id } }
             for build in engine.trialGraphicsBuilds(graphics, wine: choice) {
-                print("\(build.build ?? "(usual)")\t\(build.displayName)\(build.problem.map { " (known problem: \($0))" } ?? "")")
+                print("\(build.build ?? "(latest)")\t\(build.displayName)\(build.problem.map { " (known problem: \($0))" } ?? "")")
             }
         }
     }

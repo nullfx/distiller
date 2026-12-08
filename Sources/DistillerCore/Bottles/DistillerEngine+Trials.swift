@@ -69,6 +69,16 @@ public struct TrialGraphicsBuild: Identifiable, Equatable, Hashable, Sendable {
     public var id: String { build ?? "" }
 }
 
+/// Whether a trial's Wine build ships its own build of a graphics layer.
+public enum TrialIncludedLayer: Equatable, Sendable {
+    /// It does: offered as "Included with <wine>".
+    case included(wine: String)
+    /// It doesn't: only separate builds can be used.
+    case none(wine: String)
+    /// It isn't installed yet, so its files can't be checked.
+    case unknown(wine: String)
+}
+
 /// A Wine build a trial can use: installed, or a version a source lists (downloaded when the
 /// trial is made).
 public struct TrialWine: Identifiable, Equatable, Hashable, Sendable {
@@ -115,15 +125,15 @@ extension DistillerEngine {
     public func trialGraphicsBuilds(_ backend: GraphicsBackend, wine: TrialWine?) -> [TrialGraphicsBuild] {
         guard backend != .wined3d else { return [] }
         let active = components.graphicsLayer(backend)
-        var builds = [TrialGraphicsBuild(build: nil, displayName: "Usual version (\(active?.manifest.displayName ?? "newest, to download"))",
+        var builds = [TrialGraphicsBuild(build: nil, displayName: "Latest version (\(active?.manifest.displayName ?? "to download"))",
                                          isInstalled: active != nil)]
         var versions: [String: TrialGraphicsBuild] = [:]
         for layer in components.installed() where layer.manifest.kind == .graphics && layer.manifest.provides == backend {
-            versions[layer.manifest.version] = TrialGraphicsBuild(build: layer.manifest.version, displayName: layer.manifest.displayName, isInstalled: true)
+            versions[layer.manifest.version] = TrialGraphicsBuild(build: layer.manifest.version, displayName: "Stay on \(layer.manifest.displayName)", isInstalled: true)
         }
         if let source = componentSources.graphicsSource(backend) {
             for listed in source.versions where versions[listed.version] == nil {
-                versions[listed.version] = TrialGraphicsBuild(build: listed.version, displayName: "\(source.name) \(listed.version), to download",
+                versions[listed.version] = TrialGraphicsBuild(build: listed.version, displayName: "Stay on \(source.name) \(listed.version) (to download)",
                                                               isInstalled: false, problem: listed.problem)
             }
         }
@@ -134,6 +144,17 @@ extension DistillerEngine {
             builds.append(TrialGraphicsBuild(build: BundledGraphics.build, displayName: "Included with \(installed.manifest.displayName)", isInstalled: true))
         }
         return builds
+    }
+
+    /// Whether `wine` ships its own build of `backend` (offered as `BundledGraphics.build`), so the
+    /// trial sheet can say so either way; nil for WineD3D or no Wine chosen.
+    public func trialIncludedLayer(_ backend: GraphicsBackend, wine: TrialWine?) -> TrialIncludedLayer? {
+        guard backend != .wined3d, let wine else { return nil }
+        guard wine.isInstalled,
+              let installed = components.installed().first(where: { $0.manifest.kind == .wine && $0.manifest.composedFrom == nil && $0.id == wine.id })
+        else { return .unknown(wine: wine.displayName) }
+        return BundledGraphics.layer(backend, in: installed) != nil
+            ? .included(wine: installed.manifest.displayName) : .none(wine: installed.manifest.displayName)
     }
 
     /// Whose setups a game's are: a launcher's game shares the launcher's bottle, so its setups
