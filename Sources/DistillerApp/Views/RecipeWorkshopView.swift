@@ -278,6 +278,7 @@ struct RecipeWorkshopView: View {
             RebuildSection(game: game)
             SetupsSection(game: game)
             GameVersionsSection(game: game)
+            DPISection(game: game)
             Section("Wine tools") {
                 ForEach(WineTool.allCases, id: \.self) { tool in
                     Button(tool.displayName) { model.runTool(tool, for: game) }

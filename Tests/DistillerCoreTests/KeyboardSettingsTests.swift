@@ -84,4 +84,43 @@ final class KeyboardSettingsTests: XCTestCase {
         text = try String(contentsOf: file, encoding: .utf8)
         XCTAssertTrue(text.contains(#""LeftCommandIsCtrl"="n""#) && text.contains(#""RightOptionIsAlt"="y""#))
     }
+
+    // MARK: DPI
+
+    func testWritesAndRemovesADWORD() {
+        let desktop = #"Control Panel\Desktop"#
+        let added = UserRegistryFile.setting([("LogPixels", .dword(168))], key: desktop, in: header, now: now)
+        XCTAssertTrue(added.contains("[Control Panel\\\\Desktop] 1795560000\n#time=1dd7c64bcf92000\n\"LogPixels\"=dword:000000a8\n"), added)
+        let changed = UserRegistryFile.setting([("LogPixels", .dword(192))], key: desktop, in: added, now: now)
+        XCTAssertTrue(changed.contains("\"LogPixels\"=dword:000000c0"))
+        XCTAssertFalse(changed.contains("000000a8"))
+        let removed = UserRegistryFile.setting([("LogPixels", .delete)], key: desktop, in: changed, now: now)
+        XCTAssertFalse(removed.contains("LogPixels"), "Back to Wine's default")
+        XCTAssertTrue(removed.contains("[Control Panel\\\\Desktop]"), "The key stays")
+        XCTAssertEqual(UserRegistryFile.setting([("LogPixels", .delete)], key: desktop, in: header, now: now), header,
+                       "Nothing to remove: no key is added")
+    }
+
+    func testABottlesDPIIsSavedAndWrittenBeforeLaunches() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("distiller-dpi-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let engine = try DistillerEngine(paths: DistillerPaths(root: root, storage: StorageSettings()), hardware: Macs.m3Pro)
+        let bottle = Bottle(id: "game", name: "game", wine: "wine-staging@11.21", createdAt: Date())
+        let prefix = engine.bottles.prefix(of: bottle)
+        try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: true)
+        try engine.bottles.save(bottle)
+        try header.write(to: prefix.appendingPathComponent("user.reg"), atomically: true, encoding: .utf8)
+        let game = Game(id: "game", title: "Game", bottleID: bottle.id, recipe: Recipe(
+            id: "game", game: GameInfo(title: "Game", slug: "game"),
+            stack: StackSpec(runner: RunnerRequirement(family: "winehq"), graphics: .wined3d), launch: LaunchSpec(exe: #"C:\Game\game.exe"#)))
+
+        XCTAssertEqual(try engine.setDPI(168, for: game).dpi, 168)
+        XCTAssertEqual(try engine.bottles.bottle(id: bottle.id).dpi, 168, "Kept in bottle.json")
+        XCTAssertTrue(try String(contentsOf: prefix.appendingPathComponent("user.reg"), encoding: .utf8).contains("\"LogPixels\"=dword:000000a8"))
+        XCTAssertThrowsError(try engine.setDPI(1000, for: game), "Beyond what Windows offers")
+        XCTAssertThrowsError(try engine.setDPI(72, for: game))
+
+        XCTAssertNil(try engine.setDPI(96, for: game).dpi, "96 is the default: nothing kept")
+        XCTAssertFalse(try String(contentsOf: prefix.appendingPathComponent("user.reg"), encoding: .utf8).contains("LogPixels"))
+    }
 }
