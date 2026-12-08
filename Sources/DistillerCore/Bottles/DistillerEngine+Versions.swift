@@ -43,12 +43,25 @@ extension DistillerEngine {
 
         var graphics: GameVersions.Choice?
         if resolved.graphics != .wined3d {
-            let options = installed
+            var options = installed
                 .filter { $0.manifest.kind == .graphics && $0.manifest.provides == resolved.graphics }
                 .sorted { VersionNumber($0.manifest.version) > VersionNumber($1.manifest.version) }
-            let kept = bottle.stayOn?.graphics.flatMap { id in options.contains { $0.id == id } ? id : nil }
+            // The layer the game's Wine includes, when it has one, as another choice.
+            let wineBase = wineCurrent.map { $0.manifest.composedFrom?.first.flatMap(components.component(withID:)) ?? $0 }
+            let bundled = wineBase.flatMap { BundledGraphics.layer(resolved.graphics, in: $0) }
+            if let bundled { options.append(bundled) }
+            // A build chosen on this Mac (a trial used, or this picker) wins over `stay_on`.
+            let chosen: String? = switch resolved.graphicsBuild {
+            case BundledGraphics.build?: bundled?.id
+            case let version?: options.first { $0.manifest.version == version && !BundledGraphics.isBundled($0) }?.id
+            case nil: nil
+            }
+            let kept = chosen ?? bottle.stayOn?.graphics.flatMap { id in options.contains { $0.id == id } ? id : nil }
+            let current = wineBase.flatMap {
+                try? graphicsLayer(resolved.graphics, version: resolved.graphicsVersion, build: resolved.graphicsBuild, wine: $0, for: bottle)
+            }
             graphics = GameVersions.Choice(
-                kind: .graphics, current: try? graphicsLayer(resolved.graphics, version: resolved.graphicsVersion, for: bottle), stayOn: kept,
+                kind: .graphics, current: current, stayOn: kept,
                 options: options, active: components.graphicsLayer(resolved.graphics)
             )
         }
@@ -63,9 +76,26 @@ extension DistillerEngine {
         return GameVersions(wine: wine, graphics: graphics, winetricks: winetricks)
     }
 
-    /// Keeps `game` on `component`, or (nil) lets it follow the active version of `kind`.
+    /// Keeps `game` on `component`, or (nil) lets it follow the active version of `kind`. For
+    /// graphics, the layer included with the game's Wine (`BundledGraphics`) is kept as the
+    /// game's `graphicsBuild`, and any other choice clears that.
     public func setStayOn(_ kind: ComponentKind, _ component: InstalledComponent?, for game: Game) throws {
         var bottle = try bottles.bottle(id: game.bottleID)
+        if kind == .graphics {
+            var updated = (try? library.game(id: game.id)) ?? game
+            let before = updated.overrides
+            var overrides = updated.overrides ?? LocalOverrides()
+            overrides.graphicsBuild = component.map(BundledGraphics.isBundled) == true ? BundledGraphics.build : nil
+            updated.overrides = overrides.isEmpty ? nil : overrides
+            if updated.overrides != before { try library.upsert(updated) }
+            if overrides.graphicsBuild != nil {
+                var stayOn = bottle.stayOn ?? Bottle.StayOn()
+                stayOn.graphics = nil
+                bottle.stayOn = stayOn.isEmpty ? nil : stayOn
+                try bottles.save(bottle)
+                return
+            }
+        }
         if let component {
             guard component.manifest.kind == kind else {
                 throw DistillerError.setupFailed("\(component.manifest.displayName) isn't a \(kind.displayName.lowercased()) component.")
