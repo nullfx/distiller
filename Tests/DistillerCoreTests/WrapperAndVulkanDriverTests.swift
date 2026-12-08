@@ -254,6 +254,14 @@ final class WrapperAndVulkanDriverTests: XCTestCase {
         }
     }
 
+    func testATrialWithAVulkanDriverNamesItOnce() {
+        let trial = GameTrial(id: "t", bottleID: "b", wine: "sikarugir@10.0_8", family: "sikarugir", graphics: .dxvk,
+                              vulkanDriver: "moltenvk@1.4.2", method: .sameBottle)
+        XCTAssertEqual(trial.label, "sikarugir 10.0_8 + DXVK + MoltenVK 1.4.2", "Not DXVK + MoltenVK + MoltenVK 1.4.2")
+        let plain = GameTrial(id: "t", bottleID: "b", wine: "sikarugir@10.0_8", family: "sikarugir", graphics: .dxvk, method: .sameBottle)
+        XCTAssertEqual(plain.label, "sikarugir 10.0_8 + \(GraphicsBackend.dxvk.displayName)")
+    }
+
     // MARK: Recipes, plans and trials
 
     func recipe(graphics: GraphicsBackend = .dxmt, wrapper: String? = "dgvoodoo2", vulkan: String? = nil) -> Recipe {

@@ -54,16 +54,18 @@ public struct GameTrial: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// "wine-staging 11.23 + DXMT 0.74" style, from the build's id.
     public var label: String {
         let layer: String
+        // DXVK's name says "+ MoltenVK"; with another Vulkan driver chosen, that's named instead.
+        let base = vulkanDriver != nil && graphics == .dxvk ? "DXVK" : graphics.displayName
         switch graphicsBuild {
-        case nil: layer = graphics.displayName
-        case BundledGraphics.build?: layer = "\(graphics.displayName) (included with the Wine)"
-        case let version?: layer = "\(graphics.displayName) \(version)"
+        case nil: layer = base
+        case BundledGraphics.build?: layer = "\(base) (included with the Wine)"
+        case let version?: layer = "\(base) \(version)"
         }
         let extras = [wrapper, vulkanDriver].compactMap { $0.map(GameTrial.extraName) }
         return ([wine.replacingOccurrences(of: "@", with: " "), layer] + extras).joined(separator: " + ")
     }
 
-    /// "dgvoodoo2@2.87.6" as "dgVoodoo2 2.87.6", for the known ones; others as written.
+    /// "moltenvk@1.4.2" as "MoltenVK 1.4.2", for the known ones; others as written.
     public static func extraName(_ id: String) -> String {
         let parts = splitExtra(id)
         let names = ["dgvoodoo2": "dgVoodoo2", "moltenvk": "MoltenVK"]

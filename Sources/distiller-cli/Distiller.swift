@@ -1021,7 +1021,7 @@ struct GameSetupsCommand: AsyncParsableCommand {
         @Option(help: "The Wine build, id@version (see: distiller games setups wines).") var wine: String
         @Option(help: "wined3d, dxvk, dxmt or d3dmetal.") var graphics: GraphicsBackend = .wined3d
         @Option(help: "Which build of the graphics layer: a version, or 'bundled' for the one the Wine build includes (see: distiller games setups builds).") var build: String?
-        @Option(help: "A Direct3D wrapper for older games, tag or tag@version, such as dgvoodoo2 (see: distiller sources list).") var wrapper: String?
+        @Option(help: "A Direct3D wrapper for older games, tag or tag@version (see: distiller sources list).") var wrapper: String?
         @Option(help: "A Vulkan driver instead of the Wine build's, tag or tag@version, such as moltenvk@1.4.2.") var vulkanDriver: String?
         @Flag(help: "Install the recipe again into a fresh bottle instead of copying the game's bottle.") var reinstall = false
 

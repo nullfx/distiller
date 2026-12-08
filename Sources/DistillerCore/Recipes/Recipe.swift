@@ -222,7 +222,7 @@ public struct StackSpec: Codable, Equatable, Hashable, Sendable {
     /// Pins an exact version of the graphics layer, as its source lists it (schema 4).
     public var graphicsVersion: String?
     public var sync: SyncMode?
-    /// Schema 6: a Direct3D wrapper's source tag (components/wrapper/), such as dgvoodoo2, that
+    /// Schema 6: a Direct3D wrapper's source tag (components/wrapper/) that
     /// takes the game's older graphics API to what `graphics` takes. Part of the configuration.
     public var wrapper: String?
     /// Pins the wrapper's version, as its source lists it.

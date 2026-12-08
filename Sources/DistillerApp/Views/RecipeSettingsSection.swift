@@ -231,7 +231,7 @@ struct RecipeSettingsSections: View {
                     Text(label(listing, pinned: settings.wrapper == listing.id ? settings.wrapperVersion : nil)).tag(Optional(listing.id))
                 }
             }
-            .help("For games made for DirectDraw or Direct3D 8 or 9: a wrapper such as dgVoodoo2 draws them with Direct3D 11, which DXMT or D3DMetal take to Metal. It's part of the recipe, and installed when the game needs it.")
+            .help("For games made for DirectDraw or Direct3D 8 or 9: a wrapper draws them with Direct3D 11, which DXMT or D3DMetal take to Metal. It's part of the recipe, and installed when the game needs it.")
         }
         let drivers = listings(.vulkan)
         if settings.graphics == .dxvk || settings.vulkanDriver != nil, !drivers.isEmpty || settings.vulkanDriver != nil {

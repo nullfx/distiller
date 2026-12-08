@@ -252,17 +252,19 @@ export function rankRecipes(recipes) {
 
 const EXTRA_NAMES = { dgvoodoo2: "dgVoodoo2", moltenvk: "MoltenVK" };
 
-/** A wrapper's or Vulkan driver's tag as a name ("dgVoodoo2"), with its version when pinned. */
+/** A wrapper's or Vulkan driver's tag as a name ("MoltenVK"), with its version when pinned. */
 export function extraName(tag, version) {
   if (!tag) return "";
   return [EXTRA_NAMES[tag] ?? String(tag), version].filter(Boolean).join(" ");
 }
 
 /** "wine-staging 11.21 + DXVK 1.10.3": the stack a recipe names, with its Direct3D wrapper and
- *  Vulkan driver when it uses them ("crossover + DXMT + dgVoodoo2"). */
+ *  Vulkan driver when it uses them ("winehq + DXVK + MoltenVK 1.4.2"). */
 export function stackLabel(recipe) {
   const wine = [recipe?.runner_source ?? recipe?.runner_family, recipe?.runner_version].filter(Boolean).join(" ");
-  const layer = [graphicsName(recipe?.graphics), recipe?.graphics_version].filter(Boolean).join(" ");
+  // DXVK's name says "+ MoltenVK"; with another Vulkan driver chosen, that's named instead.
+  const layerName = recipe?.vulkan_driver && recipe?.graphics === "dxvk" ? "DXVK" : graphicsName(recipe?.graphics);
+  const layer = [layerName, recipe?.graphics_version].filter(Boolean).join(" ");
   const extras = [extraName(recipe?.wrapper, recipe?.wrapper_version), extraName(recipe?.vulkan_driver, recipe?.vulkan_driver_version)].filter(Boolean);
   return [wine, layer, ...extras].join(" + ");
 }

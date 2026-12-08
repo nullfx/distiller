@@ -164,7 +164,9 @@ public struct IndexRecipe: Codable, Equatable, Sendable, Identifiable {
     /// "Wine Staging 11.21 + DXVK + MoltenVK 1.10.3": the stack it names.
     public var stackLabel: String {
         let wine = [runnerSource ?? runnerFamily, runnerVersion].compactMap { $0 }.joined(separator: " ")
-        let layer = [GraphicsBackend(rawValue: graphics)?.displayName ?? graphics, graphicsVersion].compactMap { $0 }.joined(separator: " ")
+        // DXVK's name says "+ MoltenVK"; with another Vulkan driver chosen, that's named instead.
+        let layerName = vulkanDriver != nil && graphics == GraphicsBackend.dxvk.rawValue ? "DXVK" : GraphicsBackend(rawValue: graphics)?.displayName ?? graphics
+        let layer = [layerName, graphicsVersion].compactMap { $0 }.joined(separator: " ")
         let extras = [(wrapper, wrapperVersion), (vulkanDriver, vulkanDriverVersion)].compactMap { tag, version in
             tag.map { GameTrial.extraName($0 + (version.map { "@\($0)" } ?? "")) }
         }
