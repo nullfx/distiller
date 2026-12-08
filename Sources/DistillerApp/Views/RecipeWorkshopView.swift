@@ -18,6 +18,9 @@ struct RecipeWorkshopView: View {
 
     @State private var tab: Tab = .settings
     @State private var settings = RecipeSettings()
+    /// The bottle's text size (DPI) being edited; Save applies it (`AppModel.setDPI`).
+    @State private var dpi = 96
+    @State private var dpiLoadedFor: String?
     @State private var title = ""
     @State private var recipeName = ""
     /// "Built for": nil when the recipe's target is one these choices don't describe (kept as it is).
@@ -203,7 +206,7 @@ struct RecipeWorkshopView: View {
                 settings: $settings,
                 availableGraphics: model.availableGraphics,
                 showsArguments: !launchPath.isEmpty,
-                textSizeGame: game.launchedBy == nil ? game : nil
+                textSize: game.launchedBy == nil ? $dpi : nil
             )
         }
         .formStyle(.grouped)
@@ -367,12 +370,22 @@ struct RecipeWorkshopView: View {
 
     /// Compares against the saved recipe put through the same form, so defaults the form
     /// fills in (such as an explicit Windows version) don't count as changes.
-    private var isDirty: Bool {
+    private var isDirty: Bool { isRecipeDirty || isDPIDirty }
+
+    private var isRecipeDirty: Bool {
         guard let game, let edited = editedRecipe else { return false }
         var baseline = game.recipe
         RecipeSettings(recipe: game.recipe).apply(to: &baseline)
         return edited != baseline
     }
+
+    /// The bottle's saved DPI (96 when it has none).
+    private var savedDPI: Int {
+        guard let game else { return 96 }
+        return model.bottles.first { $0.id == game.bottleID }?.dpi ?? 96
+    }
+
+    private var isDPIDirty: Bool { game?.launchedBy == nil && dpi != savedDPI }
 
     private var yamlProblem: String? {
         do {
@@ -385,6 +398,10 @@ struct RecipeWorkshopView: View {
 
     private func loadFromGame() {
         guard let game else { return }
+        if dpiLoadedFor != game.bottleID {
+            dpiLoadedFor = game.bottleID
+            dpi = savedDPI
+        }
         let recipe = game.recipe
         guard recipe != loadedRecipe else { return }
         loadedRecipe = recipe
@@ -444,7 +461,8 @@ struct RecipeWorkshopView: View {
     }
 
     private func saveSettings(_ game: Game) {
-        guard let recipe = editedRecipe else { return }
+        if isDPIDirty { model.setDPI(dpi, for: game) }
+        guard isRecipeDirty, let recipe = editedRecipe else { return }
         Task { _ = await model.save(recipe, for: game) }
     }
 

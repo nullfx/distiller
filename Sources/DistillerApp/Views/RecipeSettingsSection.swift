@@ -159,9 +159,9 @@ struct RecipeSettingsSections: View {
     var suggestedWinetricks: [String] = []
     /// Whether the launch-arguments field applies (it doesn't until a program is chosen).
     var showsArguments = true
-    /// The game whose bottle's text size (DPI) is shown under Retina resolution; nil before
-    /// there's a bottle (a new recipe).
-    var textSizeGame: Game?
+    /// The bottle's text size (DPI) being edited, shown under Retina resolution; nil before
+    /// there's a bottle (a new recipe) and for a launcher's games (their launcher's entry has it).
+    var textSize: Binding<Int>?
 
     @State private var showsAllVerbs = false
 
@@ -173,7 +173,7 @@ struct RecipeSettingsSections: View {
                 Text("Renders at your display's full pixel density: sharper, but up to four times the pixels, so often much slower. Turn it off first if a game is slow.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if let textSizeGame { TextSizeControl(game: textSizeGame, retina: settings.retina) }
+            if let textSize { TextSizeControl(retina: settings.retina, value: textSize) }
             let options = TuningOptions.options(for: settings.graphics)
             if options.isEmpty {
                 Text("No tuning options for \(settings.graphics.displayName) yet.")
