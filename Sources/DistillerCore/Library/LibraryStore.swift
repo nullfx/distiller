@@ -67,6 +67,9 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
     /// When Distiller asked to share the game with the community (after its first session), so
     /// it asks once.
     public var shareAskedAt: Date?
+    /// Apple's Metal HUD for this game's launches (`MetalHUD`); a choice on this Mac, never in a
+    /// recipe. Nil is off.
+    public var metalHUD: MetalHUD?
 
     public struct Rebuild: Codable, Equatable, Sendable, Hashable {
         public var previousBottleID: String
@@ -99,6 +102,7 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, title, recipe, overrides, authored, submission, rebuild, trials
         case shareAskedAt = "share_asked_at"
+        case metalHUD = "metal_hud"
         case launchedBy = "launched_by"
         case launcherOptions = "launcher_options"
         case stage
@@ -270,6 +274,43 @@ public enum DiagnosticLaunch {
 /// only (D3DMetal, DXMT, DXVK through MoltenVK); for WineD3D, which draws with OpenGL, Wine's
 /// `fps` debug channel reports its frame rate about every 1.5 s (`FrameLog.parseWineD3D`).
 /// Applied as local overrides for one launch; never saved to a recipe.
+/// Apple's Metal Performance HUD in a game's launches. When a program starts with the HUD
+/// enabled, macOS gives it a Metal HUD menu (show it, opacity, scale, position, metrics), so the
+/// player can turn it up or down while playing. Only what draws with Metal has it: DXMT,
+/// D3DMetal and DXVK (through MoltenVK), not WineD3D (OpenGL).
+public enum MetalHUD: String, Codable, CaseIterable, Sendable {
+    /// Not set (a measured launch still enables it, invisibly, to read frame times).
+    case off
+    /// Enabled but invisible (opacity 0): the Metal HUD menu is there to show it.
+    case available
+    /// Enabled and visible, recordings included.
+    case shown
+
+    public var displayName: String {
+        switch self {
+        case .off: return "Off"
+        case .available: return "Available"
+        case .shown: return "Shown"
+        }
+    }
+
+    /// The variables for a launch in this mode; `measured` adds frame logging (and keeps the HUD
+    /// invisible unless it's shown).
+    public func environment(measured: Bool) -> [String: String] {
+        var env: [String: String] = measured ? MeasuredLaunch.environment : [:]
+        switch self {
+        case .off: break
+        case .available:
+            env["MTL_HUD_ENABLED"] = "1"
+            env["MTL_HUD_OPACITY"] = "0"
+        case .shown:
+            env["MTL_HUD_ENABLED"] = "1"
+            env["MTL_HUD_OPACITY"] = nil
+        }
+        return env
+    }
+}
+
 public enum MeasuredLaunch {
     public static let environment: [String: String] = [
         "MTL_HUD_ENABLED": "1",

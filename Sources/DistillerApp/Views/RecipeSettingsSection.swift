@@ -159,6 +159,9 @@ struct RecipeSettingsSections: View {
     var suggestedWinetricks: [String] = []
     /// Whether the launch-arguments field applies (it doesn't until a program is chosen).
     var showsArguments = true
+    /// The game's Metal HUD being edited (Save applies it); nil before there's a game and for a
+    /// launcher's games.
+    var metalHUD: Binding<MetalHUD>?
 
     @State private var showsAllVerbs = false
 
@@ -170,6 +173,7 @@ struct RecipeSettingsSections: View {
                 Text("Renders at your display's full pixel density: sharper, but up to four times the pixels, so often much slower. Turn it off first if a game is slow.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if let metalHUD { MetalHUDPicker(mode: metalHUD, graphics: settings.graphics) }
             let options = TuningOptions.options(for: settings.graphics)
             if options.isEmpty {
                 Text("No tuning options for \(settings.graphics.displayName) yet.")
@@ -354,5 +358,34 @@ private struct TuningOptionRow: View {
             Link("Documentation", destination: option.documentation).font(.caption)
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Settings ▸ Performance & display: Apple's Metal HUD in the game's launches. With it on, macOS
+/// adds a Metal HUD menu to the game (show it, opacity, scale, position, metrics).
+struct MetalHUDPicker: View {
+    @Binding var mode: MetalHUD
+    let graphics: GraphicsBackend
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Picker("Metal HUD", selection: $mode) {
+                ForEach(MetalHUD.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Text(note).font(.caption).foregroundStyle(graphics == .wined3d && mode != .off ? .orange : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var note: String {
+        if graphics == .wined3d, mode != .off {
+            return "WineD3D draws with OpenGL, which has no Metal HUD: it shows with DXMT, D3DMetal or DXVK."
+        }
+        switch mode {
+        case .off: return "Apple's frame rate and GPU overlay. Off: not shown (recording performance still reads it, invisibly)."
+        case .available: return "Starts hidden: the game gets a Metal HUD menu in the menu bar, where you raise Opacity to show it, and change its size, position and metrics while you play."
+        case .shown: return "Starts shown, recordings included; the game's Metal HUD menu hides it or changes its size, position and metrics while you play."
+        }
     }
 }

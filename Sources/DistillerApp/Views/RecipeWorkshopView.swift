@@ -18,6 +18,9 @@ struct RecipeWorkshopView: View {
 
     @State private var tab: Tab = .settings
     @State private var settings = RecipeSettings()
+    /// The game's Metal HUD being edited; Save applies it (`AppModel.setMetalHUD`).
+    @State private var metalHUD = MetalHUD.off
+    @State private var metalHUDLoadedFor: String?
     @State private var title = ""
     @State private var recipeName = ""
     /// "Built for": nil when the recipe's target is one these choices don't describe (kept as it is).
@@ -202,7 +205,8 @@ struct RecipeWorkshopView: View {
             RecipeSettingsSections(
                 settings: $settings,
                 availableGraphics: model.availableGraphics,
-                showsArguments: !launchPath.isEmpty
+                showsArguments: !launchPath.isEmpty,
+                metalHUD: game.launchedBy == nil ? $metalHUD : nil
             )
         }
         .formStyle(.grouped)
@@ -366,7 +370,14 @@ struct RecipeWorkshopView: View {
 
     /// Compares against the saved recipe put through the same form, so defaults the form
     /// fills in (such as an explicit Windows version) don't count as changes.
-    private var isDirty: Bool {
+    private var isDirty: Bool { isRecipeDirty || isMetalHUDDirty }
+
+    private var isMetalHUDDirty: Bool {
+        guard let game, game.launchedBy == nil else { return false }
+        return metalHUD != (game.metalHUD ?? .off)
+    }
+
+    private var isRecipeDirty: Bool {
         guard let game, let edited = editedRecipe else { return false }
         var baseline = game.recipe
         RecipeSettings(recipe: game.recipe).apply(to: &baseline)
@@ -384,6 +395,10 @@ struct RecipeWorkshopView: View {
 
     private func loadFromGame() {
         guard let game else { return }
+        if metalHUDLoadedFor != game.id {
+            metalHUDLoadedFor = game.id
+            metalHUD = game.metalHUD ?? .off
+        }
         let recipe = game.recipe
         guard recipe != loadedRecipe else { return }
         loadedRecipe = recipe
@@ -443,7 +458,8 @@ struct RecipeWorkshopView: View {
     }
 
     private func saveSettings(_ game: Game) {
-        guard let recipe = editedRecipe else { return }
+        if isMetalHUDDirty { model.setMetalHUD(metalHUD, for: game) }
+        guard isRecipeDirty, let recipe = editedRecipe else { return }
         Task { _ = await model.save(recipe, for: game) }
     }
 

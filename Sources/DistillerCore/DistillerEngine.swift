@@ -250,9 +250,12 @@ public final class DistillerEngine: @unchecked Sendable {
         onExit: (@Sendable (Int32) -> Void)? = nil
     ) throws -> Process {
         var game = game
-        if measured {
+        // The Metal HUD as the player chose (and frame logging for a measured launch), for this
+        // launch only: over the recipe's and the player's environment.
+        let hud = (game.metalHUD ?? .off).environment(measured: measured)
+        if !hud.isEmpty {
             var overrides = game.overrides ?? LocalOverrides()
-            overrides.env = (overrides.env ?? [:]).merging(MeasuredLaunch.environment) { _, measured in measured }
+            overrides.env = (overrides.env ?? [:]).merging(hud) { _, launch in launch }
             game.overrides = overrides
         }
         try paths.requireAvailable(.bottles)
@@ -316,6 +319,15 @@ public final class DistillerEngine: @unchecked Sendable {
             [("LeftCommandIsCtrl", ctrl), ("RightCommandIsCtrl", ctrl), ("LeftOptionIsAlt", alt), ("RightOptionIsAlt", alt)],
             key: #"Software\Wine\Mac Driver"#, in: prefix.appendingPathComponent("user.reg")
         )
+    }
+
+    /// Sets the Metal HUD for `game`'s launches (off clears it).
+    @discardableResult
+    public func setMetalHUD(_ mode: MetalHUD, for game: Game) throws -> Game {
+        var updated = try library.game(id: game.id)
+        updated.metalHUD = mode == .off ? nil : mode
+        try library.upsert(updated)
+        return updated
     }
 
     public func stop(_ game: Game) async throws {
