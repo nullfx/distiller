@@ -44,4 +44,4 @@ Changes arrive as pull requests: `main` is protected, a maintainer reviews every
 
 Distiller is licensed under the [MIT License](LICENSE).
 
-The components games run with, such as Wine and the graphics layers, are under their own licences (Wine is LGPL; some layers are GPL or LGPL). None of them is bundled with Distiller: it downloads each one from its original publisher when a game needs it. D3DMetal is never bundled or downloaded; players import it from their own Game Porting Toolkit download from Apple.
+Components used to run games on a Mac, such as Wine and the graphics layers, are distributed under their own licences: Wine is LGPL, some graphics layers are GPL or LGPL, and Apple's D3DMetal is under Apple's Game Porting Toolkit licence. No components are bundled with Distiller. When a game or a launcher like Steam is set up, Distiller downloads the components it needs from their original publishers, or uses D3DMetal from your own Game Porting Toolkit download.
