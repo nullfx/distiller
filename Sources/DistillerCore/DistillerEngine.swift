@@ -292,7 +292,20 @@ public final class DistillerEngine: @unchecked Sendable {
         if let graphics = stack.graphics {
             try GraphicsPlacer.installPrefixDLLs(graphics, prefix: prefix)
         }
-        let env = WineEnvironment.build(prefix: prefix, wine: stack.wine, graphics: stack.graphics, resolved: resolved)
+        var env = WineEnvironment.build(prefix: prefix, wine: stack.wine, graphics: stack.graphics, resolved: resolved)
+        // A Direct3D wrapper and a Vulkan driver: their files in the bottle, their overrides and
+        // driver in this launch's environment. A launcher starts its games with its own
+        // environment, so a launcher's games can't use them yet.
+        var stackSpec = game.recipe.stack
+        stackSpec.graphics = resolved.graphics
+        if stackSpec.hasExtras {
+            guard game.launchedBy == nil else {
+                throw DistillerError.invalidRecipe("\(game.title) starts through its launcher, which doesn't pass a Direct3D wrapper or Vulkan driver on to it yet. Remove them from its setup.")
+            }
+            let extras = try stackExtras(for: stackSpec)
+            try extras.place(in: prefix, user: env["USER"] ?? NSUserName())
+            extras.apply(to: &env)
+        }
         applyKeyboardSettings(to: prefix)
         // Following links matters for games used in place from another drive: Wine names a
         // file by the drive whose folder is nearest above it, so the real path runs the game

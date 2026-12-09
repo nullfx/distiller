@@ -22,24 +22,31 @@ public struct GameTrial: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// Which build of the graphics layer: a version its source lists, `BundledGraphics.build`
     /// for the one included with the Wine build, or nil for the game's usual one.
     public var graphicsBuild: String?
+    /// The Direct3D wrapper, "tag@version" (installed for the trial), or nil for none.
+    public var wrapper: String?
+    /// The Vulkan driver, "tag@version", or nil for the Wine build's own.
+    public var vulkanDriver: String?
     public var method: Method
     public var createdAt: Date
 
     enum CodingKeys: String, CodingKey {
-        case id, wine, family, graphics, method
+        case id, wine, family, graphics, method, wrapper
         case bottleID = "bottle_id"
         case graphicsBuild = "graphics_build"
+        case vulkanDriver = "vulkan_driver"
         case createdAt = "created_at"
     }
 
     public init(id: String, bottleID: String, wine: String, family: String, graphics: GraphicsBackend, graphicsBuild: String? = nil,
-                method: Method, createdAt: Date = Date()) {
+                wrapper: String? = nil, vulkanDriver: String? = nil, method: Method, createdAt: Date = Date()) {
         self.id = id
         self.bottleID = bottleID
         self.wine = wine
         self.family = family
         self.graphics = graphics
         self.graphicsBuild = graphicsBuild
+        self.wrapper = wrapper
+        self.vulkanDriver = vulkanDriver
         self.method = method
         self.createdAt = createdAt
     }
@@ -47,12 +54,28 @@ public struct GameTrial: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// "wine-staging 11.23 + DXMT 0.74" style, from the build's id.
     public var label: String {
         let layer: String
+        // DXVK's name says "+ MoltenVK"; with another Vulkan driver chosen, that's named instead.
+        let base = vulkanDriver != nil && graphics == .dxvk ? "DXVK" : graphics.displayName
         switch graphicsBuild {
-        case nil: layer = graphics.displayName
-        case BundledGraphics.build?: layer = "\(graphics.displayName) (included with the Wine)"
-        case let version?: layer = "\(graphics.displayName) \(version)"
+        case nil: layer = base
+        case BundledGraphics.build?: layer = "\(base) (included with the Wine)"
+        case let version?: layer = "\(base) \(version)"
         }
-        return "\(wine.replacingOccurrences(of: "@", with: " ")) + \(layer)"
+        let extras = [wrapper, vulkanDriver].compactMap { $0.map(GameTrial.extraName) }
+        return ([wine.replacingOccurrences(of: "@", with: " "), layer] + extras).joined(separator: " + ")
+    }
+
+    /// "moltenvk@1.4.2" as "MoltenVK 1.4.2", for the known ones; others as written.
+    public static func extraName(_ id: String) -> String {
+        let parts = splitExtra(id)
+        let names = ["dgvoodoo2": "dgVoodoo2", "moltenvk": "MoltenVK"]
+        return [names[parts.tag] ?? parts.tag, parts.version].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// "tag@version" or "tag" as its parts.
+    public static func splitExtra(_ id: String) -> (tag: String, version: String?) {
+        let parts = id.split(separator: "@", maxSplits: 1).map(String.init)
+        return (parts.first ?? id, parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil)
     }
 }
 
@@ -77,6 +100,15 @@ public enum TrialIncludedLayer: Equatable, Sendable {
     case none(wine: String)
     /// It isn't installed yet, so its files can't be checked.
     case unknown(wine: String)
+}
+
+/// A Direct3D wrapper or Vulkan driver a trial can use: a component's newest version
+/// (`id` is its tag), or one version ("tag@version"), installed or to download.
+public struct TrialExtra: Identifiable, Equatable, Hashable, Sendable {
+    public var id: String
+    public var displayName: String
+    public var isInstalled: Bool
+    public var problem: String?
 }
 
 /// A Wine build a trial can use: installed, or a version a source lists (downloaded when the
@@ -157,6 +189,27 @@ extension DistillerEngine {
             ? .included(wine: installed.manifest.displayName) : .none(wine: installed.manifest.displayName)
     }
 
+    /// The wrappers (or Vulkan drivers) a trial can use: each one's newest version, then every
+    /// version installed or listed, newest first. Skipped versions aren't offered.
+    public func trialExtras(_ kind: ComponentKind) -> [TrialExtra] {
+        var extras: [TrialExtra] = []
+        for listing in componentListings() where listing.kind == kind {
+            let usable = listing.versions.filter { !$0.isSkipped }
+            guard !usable.isEmpty else { continue }
+            let newest = usable.first { $0.problem == nil && ($0.isInstalled || $0.listed != nil) }
+            if let newest {
+                extras.append(TrialExtra(id: listing.id, displayName: "\(listing.name) (newest: \(newest.version)\(newest.isInstalled ? "" : ", to download"))",
+                                         isInstalled: newest.isInstalled))
+            }
+            for version in usable {
+                extras.append(TrialExtra(id: "\(listing.id)@\(version.version)",
+                                         displayName: "\(listing.name) \(version.version)\(version.isInstalled ? "" : ", to download")",
+                                         isInstalled: version.isInstalled, problem: version.problem))
+            }
+        }
+        return extras
+    }
+
     /// Whose setups a game's are: a launcher's game shares the launcher's bottle, so its setups
     /// are the launcher's (and change every game in that bottle).
     public func trialOwner(for game: Game) -> Game {
@@ -193,6 +246,14 @@ extension DistillerEngine {
         copy.recipe.stack.runner = RunnerRequirement(family: trial.family, arch: game.recipe.stack.runner.arch,
                                                      source: wine.id, version: wine.version)
         copy.recipe.stack.graphics = trial.graphics
+        // A trial says exactly which wrapper and Vulkan driver it plays with (none is none).
+        let wrapper = trial.wrapper.map(GameTrial.splitExtra)
+        let vulkan = trial.vulkanDriver.map(GameTrial.splitExtra)
+        copy.recipe.stack.wrapper = wrapper?.tag
+        copy.recipe.stack.wrapperVersion = wrapper?.version
+        copy.recipe.stack.vulkanDriver = vulkan?.tag
+        copy.recipe.stack.vulkanDriverVersion = vulkan?.version
+        copy.recipe.schema = max(copy.recipe.schema, copy.recipe.requiredSchema)
         var overrides = copy.overrides ?? LocalOverrides()
         overrides.graphics = trial.graphics
         overrides.graphicsBuild = trial.graphicsBuild
@@ -210,7 +271,8 @@ extension DistillerEngine {
     /// A clone the other Wine can't open throws `TrialCloneFailed` and is removed.
     @discardableResult
     public func createTrial(
-        for game: Game, wine choice: TrialWine, graphics: GraphicsBackend, graphicsBuild: String? = nil, reinstall: Bool = false,
+        for game: Game, wine choice: TrialWine, graphics: GraphicsBackend, graphicsBuild: String? = nil,
+        wrapper: String? = nil, vulkanDriver: String? = nil, reinstall: Bool = false,
         supplied: UserSupplied = UserSupplied(), cancellation: InstallCancellation? = nil,
         progress: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> GameTrial {
@@ -253,11 +315,35 @@ extension DistillerEngine {
             throw DistillerError.setupFailed("\(wine.manifest.displayName) can't run \(graphics.displayName): its macOS driver doesn't export the functions it needs. Choose another graphics layer, or a CrossOver-based Wine such as Sikarugir's.")
         }
 
+        // The wrapper and Vulkan driver, installed now if they aren't ("tag" takes the newest).
+        var extras: [String?] = []
+        for (kind, choice) in [(ComponentKind.wrapper, wrapper), (.vulkan, vulkanDriver)] {
+            guard let choice else { extras.append(nil); continue }
+            guard game.launchedBy == nil, !isLauncher(game) else {
+                throw DistillerError.setupFailed("\(game.title) starts its games itself, so it can't pass a Direct3D wrapper or Vulkan driver on to them yet.")
+            }
+            let (tag, pinned) = GameTrial.splitExtra(choice)
+            var installed = try? installedExtra(kind, tag: tag, version: pinned)
+            if installed == nil {
+                let need = extraNeed(kind, tag: tag, version: pinned, sources: componentSources)
+                guard let (source, version) = need.download else {
+                    if case .unavailable(let reason) = need.state { throw DistillerError.setupFailed(reason) }
+                    throw DistillerError.componentNotFound(need.title)
+                }
+                installed = try await setup.install(source, version: version, progress: progress).component
+            }
+            guard let installed else { throw DistillerError.componentNotFound(choice) }
+            if kind == .wrapper, let outputs = installed.manifest.outputs, !graphics.provides(outputs) {
+                throw DistillerError.setupFailed("\(installed.manifest.displayName) draws with \(outputs.uppercased().replacingOccurrences(of: "D3D", with: "Direct3D ")), which \(graphics.displayName) doesn't provide. Choose D3DMetal, or another wrapper.")
+            }
+            extras.append(installed.id)
+        }
+
         let current = try bottles.bottle(id: game.bottleID)
         let family = wine.manifest.family ?? choice.family
         let trialID = "\(game.id)-trial-\(UUID().uuidString.prefix(6).lowercased())"
         var trial = GameTrial(id: trialID, bottleID: current.id, wine: wine.id, family: family, graphics: graphics,
-                              graphicsBuild: graphicsBuild, method: .sameBottle)
+                              graphicsBuild: graphicsBuild, wrapper: extras[0], vulkanDriver: extras[1], method: .sameBottle)
 
         if BottleWine(current.wine).id == wine.manifest.id, BottleWine(current.wine).version == wine.manifest.version, !reinstall {
             // Only the graphics layer changes.
@@ -339,6 +425,7 @@ extension DistillerEngine {
             updated.bottleID = trial.bottleID
         }
         updated.recipe.stack = played.recipe.stack
+        updated.recipe.schema = max(updated.recipe.schema, updated.recipe.requiredSchema)
         var overrides = updated.overrides ?? LocalOverrides()
         overrides.graphics = nil
         // The trial's build stays the game's choice on this Mac, like its Versions.

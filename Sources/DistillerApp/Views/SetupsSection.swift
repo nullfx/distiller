@@ -20,7 +20,8 @@ struct SetupsSection: View {
     private var current: (wine: String, graphics: String)? {
         guard let engine = model.engine, let stack = try? engine.selectStack(for: game) else { return nil }
         let wine = stack.wine.manifest.composedFrom?.first ?? stack.wine.id
-        return (wine, stack.graphics?.manifest.displayName ?? GraphicsBackend.wined3d.displayName)
+        let extras = (engine.extraIDs(for: game) ?? []).map(GameTrial.extraName)
+        return (wine, ([stack.graphics?.manifest.displayName ?? GraphicsBackend.wined3d.displayName] + extras).joined(separator: " + "))
     }
 
     static func names(_ games: [Game]) -> String {
@@ -161,6 +162,14 @@ private struct TrySetupSheet: View {
     @State private var graphics: GraphicsBackend = .wined3d
     /// `GameTrial.graphicsBuild`: nil for the latest version (follows updates).
     @State private var graphicsBuild: String?
+    /// `GameTrial.wrapper` and `.vulkanDriver`: nil for none (the Wine build's own driver).
+    @State private var wrapper: String?
+    @State private var vulkanDriver: String?
+
+    private var wrappers: [TrialExtra] { model.engine?.trialExtras(.wrapper) ?? [] }
+    private var vulkanDrivers: [TrialExtra] { model.engine?.trialExtras(.vulkan) ?? [] }
+    /// A launcher starts its games with its own environment, so its setups can't use these yet.
+    private var canUseExtras: Bool { sharing.isEmpty && !(model.engine?.isLauncher(owner) ?? false) }
 
     private var wines: [TrialWine] { model.engine?.trialWines() ?? [] }
     private var wine: TrialWine? { wines.first { $0.id == wineID } }
@@ -176,6 +185,28 @@ private struct TrySetupSheet: View {
         case .none(let wine)?: return "\(wine) doesn't ship its own \(layer), so only separate builds are listed."
         case .unknown(let wine)?: return "Whether \(wine) ships its own \(layer) shows once it's installed (try it once with a separate build)."
         case nil: return wine == nil ? "Choose a Wine build to see whether it ships its own \(layer)." : nil
+        }
+    }
+
+    /// Older Direct3D (a wrapper, for any layer) and, with DXVK, the Vulkan driver.
+    @ViewBuilder private var extraPickers: some View {
+        if !wrappers.isEmpty {
+            Picker("Older Direct3D", selection: $wrapper) {
+                Text("As the game draws (no wrapper)").tag(String?.none)
+                ForEach(wrappers) { extra in
+                    Text(extra.problem == nil ? extra.displayName : "\(extra.displayName) (known problem)").tag(Optional(extra.id))
+                }
+            }
+            .help("For games made for DirectDraw or Direct3D 8 or 9: a wrapper draws them with Direct3D 11, which \(graphics == .wined3d ? "a graphics layer such as DXMT" : graphics.displayName) takes to Metal.")
+        }
+        if graphics == .dxvk, !vulkanDrivers.isEmpty {
+            Picker("Vulkan driver", selection: $vulkanDriver) {
+                Text("Included with the Wine").tag(String?.none)
+                ForEach(vulkanDrivers) { extra in
+                    Text(extra.problem == nil ? extra.displayName : "\(extra.displayName) (known problem)").tag(Optional(extra.id))
+                }
+            }
+            .help("DXVK draws with Vulkan, which MoltenVK turns into Metal. Another MoltenVK can fix or break a game; recordings are kept apart.")
         }
     }
 
@@ -220,9 +251,13 @@ private struct TrySetupSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                if canUseExtras { extraPickers }
             }
             .formStyle(.grouped)
-            .onChange(of: graphics) { graphicsBuild = nil }
+            .onChange(of: graphics) {
+                graphicsBuild = nil
+                if graphics != .dxvk { vulkanDriver = nil }
+            }
             .onChange(of: wineID) { if !builds.contains(where: { $0.build == graphicsBuild }) { graphicsBuild = nil } }
             if let problem = builds.first(where: { $0.build == graphicsBuild })?.problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
@@ -237,7 +272,10 @@ private struct TrySetupSheet: View {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Try It") {
-                    if let wine { model.createTrial(for: game, wine: wine, graphics: graphics, graphicsBuild: graphicsBuild) }
+                    if let wine {
+                        model.createTrial(for: game, wine: wine, graphics: graphics, graphicsBuild: graphicsBuild,
+                                          wrapper: canUseExtras ? wrapper : nil, vulkanDriver: canUseExtras ? vulkanDriver : nil)
+                    }
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
