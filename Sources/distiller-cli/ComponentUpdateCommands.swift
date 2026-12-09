@@ -287,6 +287,31 @@ struct GameDPICommand: ParsableCommand {
     }
 }
 
+// MARK: - games hud
+
+extension MetalHUD: ExpressibleByArgument {}
+
+struct GameHUDCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "hud",
+        abstract: "Show or set Apple's Metal HUD for a game's launches: off, available (hidden, with the game's Metal HUD menu to show it) or shown.",
+        discussion: "Only games that draw with Metal have it (DXMT, D3DMetal, DXVK), not WineD3D. Applies from the next launch."
+    )
+
+    @Argument(help: "The game ID, from 'distiller games'.")
+    var game: String
+
+    @Argument(help: "off, available or shown. Omit to show it.")
+    var mode: MetalHUD?
+
+    func run() throws {
+        let engine = try makeEngine()
+        var entry = try findGame(game, in: engine)
+        if let mode { entry = try engine.setMetalHUD(mode, for: entry) }
+        print("\(entry.title): Metal HUD \((entry.metalHUD ?? .off).rawValue).")
+    }
+}
+
 // MARK: - games versions
 
 struct GameVersionsCommand: ParsableCommand {

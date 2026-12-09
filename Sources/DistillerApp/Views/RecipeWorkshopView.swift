@@ -21,6 +21,9 @@ struct RecipeWorkshopView: View {
     /// The bottle's text size (DPI) being edited; Save applies it (`AppModel.setDPI`).
     @State private var dpi = 96
     @State private var dpiLoadedFor: String?
+    /// The game's Metal HUD being edited; Save applies it (`AppModel.setMetalHUD`).
+    @State private var metalHUD = MetalHUD.off
+    @State private var metalHUDLoadedFor: String?
     @State private var title = ""
     @State private var recipeName = ""
     /// "Built for": nil when the recipe's target is one these choices don't describe (kept as it is).
@@ -207,7 +210,8 @@ struct RecipeWorkshopView: View {
                 availableGraphics: model.availableGraphics,
                 showsArguments: !launchPath.isEmpty,
                 allowsExtras: game.launchedBy == nil && !(model.engine?.isLauncher(game) ?? false),
-                textSize: game.launchedBy == nil ? $dpi : nil
+                textSize: game.launchedBy == nil ? $dpi : nil,
+                metalHUD: game.launchedBy == nil ? $metalHUD : nil
             )
         }
         .formStyle(.grouped)
@@ -371,7 +375,12 @@ struct RecipeWorkshopView: View {
 
     /// Compares against the saved recipe put through the same form, so defaults the form
     /// fills in (such as an explicit Windows version) don't count as changes.
-    private var isDirty: Bool { isRecipeDirty || isDPIDirty }
+    private var isDirty: Bool { isRecipeDirty || isDPIDirty || isMetalHUDDirty }
+
+    private var isMetalHUDDirty: Bool {
+        guard let game, game.launchedBy == nil else { return false }
+        return metalHUD != (game.metalHUD ?? .off)
+    }
 
     private var isRecipeDirty: Bool {
         guard let game, let edited = editedRecipe else { return false }
@@ -402,6 +411,10 @@ struct RecipeWorkshopView: View {
         if dpiLoadedFor != game.bottleID {
             dpiLoadedFor = game.bottleID
             dpi = savedDPI
+        }
+        if metalHUDLoadedFor != game.id {
+            metalHUDLoadedFor = game.id
+            metalHUD = game.metalHUD ?? .off
         }
         let recipe = game.recipe
         guard recipe != loadedRecipe else { return }
@@ -463,6 +476,7 @@ struct RecipeWorkshopView: View {
 
     private func saveSettings(_ game: Game) {
         if isDPIDirty { model.setDPI(dpi, for: game) }
+        if isMetalHUDDirty { model.setMetalHUD(metalHUD, for: game) }
         guard isRecipeDirty, let recipe = editedRecipe else { return }
         Task { _ = await model.save(recipe, for: game) }
     }

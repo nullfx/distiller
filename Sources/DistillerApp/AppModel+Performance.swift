@@ -45,6 +45,17 @@ extension AppModel {
         reload()
     }
 
+    /// The Metal HUD in `game`'s launches (Settings ▸ Performance & display).
+    func setMetalHUD(_ mode: MetalHUD, for game: Game) {
+        guard let engine else { return }
+        do {
+            try engine.setMetalHUD(mode, for: game)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        reload()
+    }
+
     /// ⌘ as Ctrl and Option as Alt in Windows programs; applied to a bottle before each launch.
     func setKeyboard(commandAsCtrl: Bool? = nil, optionAsAlt: Bool? = nil) {
         guard let engine else { return }
