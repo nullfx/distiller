@@ -307,6 +307,7 @@ public final class DistillerEngine: @unchecked Sendable {
             extras.apply(to: &env)
         }
         applyKeyboardSettings(to: prefix)
+        applyDPI(of: bottle, to: prefix)
         // Following links matters for games used in place from another drive: Wine names a
         // file by the drive whose folder is nearest above it, so the real path runs the game
         // from D: (or E:, …) instead of from a link on C:.
@@ -355,6 +356,35 @@ public final class DistillerEngine: @unchecked Sendable {
         )
     }
 
+    /// The bottle's DPI (`Bottle.dpi`), written into its user.reg before every launch and run
+    /// (`HKEY_CURRENT_USER\Control Panel\Desktop`, `LogPixels`), like the keyboard settings; a
+    /// bottle that's running picks it up at its next start. A bottle without one is left alone,
+    /// so Wine's default (96), or a value set with Wine's own tools, stays as it is.
+    public func applyDPI(of bottle: Bottle, to prefix: URL) {
+        guard let dpi = bottle.dpi else { return }
+        writeDPI(.dword(UInt32(clamping: dpi)), to: prefix)
+    }
+
+    func writeDPI(_ value: UserRegistryFile.Value, to prefix: URL) {
+        _ = try? UserRegistryFile.set([("LogPixels", value)], key: #"Control Panel\Desktop"#,
+                                      in: prefix.appendingPathComponent("user.reg"))
+    }
+
+    /// Sets the DPI of `game`'s bottle (a launcher's game: the launcher's, which they share), or
+    /// nil for Wine's default. Applies from the bottle's next start.
+    @discardableResult
+    public func setDPI(_ dpi: Int?, for game: Game) throws -> Bottle {
+        if let dpi, !Bottle.dpiRange.contains(dpi) {
+            throw DistillerError.invalidRecipe("\(dpi) DPI is outside what Windows offers (\(Bottle.dpiRange.lowerBound)–\(Bottle.dpiRange.upperBound)).")
+        }
+        var bottle = try bottles.bottle(id: game.bottleID)
+        bottle.dpi = dpi == 96 ? nil : dpi
+        try bottles.save(bottle)
+        // Back to the default: the value goes now, when the player asks; launches leave it alone.
+        writeDPI(bottle.dpi.map { .dword(UInt32(clamping: $0)) } ?? .delete, to: bottles.prefix(of: bottle))
+        return bottle
+    }
+
     public func stop(_ game: Game) async throws {
         let bottle = try bottles.bottle(id: game.bottleID)
         let resolved = resolve(game.recipe, overrides: game.overrides)
@@ -399,6 +429,7 @@ public final class DistillerEngine: @unchecked Sendable {
         }
         let env = WineEnvironment.build(prefix: bottles.prefix(of: bottle), wine: wine, graphics: nil, resolved: nil)
         applyKeyboardSettings(to: bottles.prefix(of: bottle))
+        applyDPI(of: bottle, to: bottles.prefix(of: bottle))
         return try runner.launch(
             program: program, arguments: arguments, wine: wine, environment: env,
             workingDirectory: nil, logName: "run-\(bottle.id)", onExit: onExit

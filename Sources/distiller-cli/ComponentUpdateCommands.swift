@@ -248,6 +248,45 @@ struct AppCommand: AsyncParsableCommand {
     }
 }
 
+// MARK: - games dpi
+
+struct GameDPICommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "dpi",
+        abstract: "Show or set how big Windows programs in a game's bottle draw their text and controls.",
+        discussion: """
+        Windows' DPI for the bottle, 96 (100%) to 480 (500%). With Retina mode on, Windows programs
+        draw at the display's full pixel density, so 192 looks like the Mac's own size. Applies the
+        next time the game starts. A launcher's games share its bottle and its DPI.
+          distiller games dpi <game> 168
+          distiller games dpi <game> default
+        """
+    )
+
+    @Argument(help: "The game ID, from 'distiller games'.")
+    var game: String
+
+    @Argument(help: "96–480, or 'default'. Omit to show it.")
+    var dpi: String?
+
+    func run() throws {
+        let engine = try makeEngine()
+        let entry = try findGame(game, in: engine)
+        if let dpi {
+            if dpi == "default" {
+                try engine.setDPI(nil, for: entry)
+            } else if let value = Int(dpi) {
+                try engine.setDPI(value, for: entry)
+            } else {
+                throw ValidationError("Give a number from \(Bottle.dpiRange.lowerBound) to \(Bottle.dpiRange.upperBound), or 'default'.")
+            }
+        }
+        let bottle = try engine.bottles.bottle(id: entry.bottleID)
+        let value = bottle.dpi ?? 96
+        print("\(entry.title): \(value) DPI (\(value * 100 / 96)% in Windows)\(bottle.dpi == nil ? ", Wine's default" : "").")
+    }
+}
+
 // MARK: - games versions
 
 struct GameVersionsCommand: ParsableCommand {

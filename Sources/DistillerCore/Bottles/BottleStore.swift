@@ -14,6 +14,14 @@ public struct Bottle: Codable, Identifiable, Equatable, Sendable, Hashable {
     /// Versions this bottle stays on instead of following the active ones (a choice on this
     /// Mac, never part of a recipe).
     public var stayOn: StayOn?
+    /// The screen resolution Windows programs in the bottle are told (Wine's `LogPixels`), which
+    /// sets how big their text and controls are: 96 is Windows' 100%; with Retina mode on, 192
+    /// looks like the Mac's own size. Nil leaves Wine's default (96). A choice on this Mac,
+    /// never part of a recipe: the right size depends on the displays and the player.
+    public var dpi: Int?
+
+    /// The range Windows offers (100% to 500%).
+    public static let dpiRange = 96...480
 
     /// A version per kind of component, as "id@version"; nil follows the active version.
     public struct StayOn: Codable, Equatable, Sendable, Hashable {
@@ -52,7 +60,7 @@ public struct Bottle: Codable, Identifiable, Equatable, Sendable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, wine, graphics, winetricks
+        case id, name, wine, graphics, winetricks, dpi
         case createdAt = "created_at"
         case stayOn = "stay_on"
     }

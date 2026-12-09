@@ -177,6 +177,9 @@ struct RecipeSettingsSections: View {
     /// Whether a wrapper and Vulkan driver can be chosen (not for a launcher's games, which the
     /// launcher starts with its own environment).
     var allowsExtras = true
+    /// The bottle's text size (DPI) being edited, shown under Retina resolution; nil before
+    /// there's a bottle (a new recipe) and for a launcher's games (their launcher's entry has it).
+    var textSize: Binding<Int>?
 
     @State private var showsAllVerbs = false
 
@@ -188,6 +191,7 @@ struct RecipeSettingsSections: View {
                 Text("Renders at your display's full pixel density: sharper, but up to four times the pixels, so often much slower. Turn it off first if a game is slow.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if let textSize { TextSizeControl(retina: settings.retina, value: textSize) }
             let options = TuningOptions.options(for: settings.graphics)
             if options.isEmpty {
                 Text("No tuning options for \(settings.graphics.displayName) yet.")
