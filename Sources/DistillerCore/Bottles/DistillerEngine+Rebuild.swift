@@ -127,6 +127,7 @@ extension DistillerEngine {
         if rebuild.previousStack != nil {
             var overrides = updated.overrides ?? LocalOverrides()
             overrides.graphics = rebuild.previousGraphicsOverride
+            overrides.graphicsBuild = rebuild.previousGraphicsBuild
             updated.overrides = overrides.isEmpty ? nil : overrides
         }
         updated.rebuild = nil

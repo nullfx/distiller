@@ -8,7 +8,7 @@ extension AppModel {
     /// Makes a trial: a copy of the game's bottle opened with the other Wine (or the game's own
     /// bottle when only the graphics layer changes). If the other Wine can't open the copy, offers
     /// to install the recipe again into a fresh bottle instead.
-    func createTrial(for game: Game, wine: TrialWine, graphics: GraphicsBackend) {
+    func createTrial(for game: Game, wine: TrialWine, graphics: GraphicsBackend, graphicsBuild: String? = nil) {
         guard let engine else { return }
         let owner = engine.trialOwner(for: game)
         guard running[game.id] == nil, running[owner.id] == nil, !isLauncherActive(owner) else {
@@ -19,13 +19,13 @@ extension AppModel {
             busyMessage = "Setting up \(game.title) with \(wine.displayName) and \(graphics.displayName)…"
             defer { busyMessage = nil; reload() }
             do {
-                try await engine.createTrial(for: game, wine: wine, graphics: graphics) { message in
+                try await engine.createTrial(for: game, wine: wine, graphics: graphics, graphicsBuild: graphicsBuild) { message in
                     Task { @MainActor in self.busyMessage = message }
                 }
                 refreshWorkshopGame(game.id)
             } catch let failed as TrialCloneFailed {
                 guard askToReinstall(game, failed) else { return }
-                await reinstallTrial(for: game, wine: wine, graphics: graphics)
+                await reinstallTrial(for: game, wine: wine, graphics: graphics, graphicsBuild: graphicsBuild)
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -41,7 +41,7 @@ extension AppModel {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    private func reinstallTrial(for game: Game, wine: TrialWine, graphics: GraphicsBackend) async {
+    private func reinstallTrial(for game: Game, wine: TrialWine, graphics: GraphicsBackend, graphicsBuild: String?) async {
         guard let engine else { return }
         let reused = (try? engine.rebuildItems(for: game)) ?? UserSupplied()
         guard let supplied = await askForUserItems(game.recipe, already: reused) else { return }
@@ -49,7 +49,7 @@ extension AppModel {
         defer { temporary.forEach(PageDownloadWindow.removeDownload) }
         busyMessage = "Installing \(game.title) with \(wine.displayName)…"
         do {
-            try await engine.createTrial(for: game, wine: wine, graphics: graphics, reinstall: true, supplied: supplied) { message in
+            try await engine.createTrial(for: game, wine: wine, graphics: graphics, graphicsBuild: graphicsBuild, reinstall: true, supplied: supplied) { message in
                 Task { @MainActor in self.busyMessage = "Installing \(game.title): \(message)" }
             }
             refreshWorkshopGame(game.id)
@@ -96,14 +96,26 @@ extension AppModel {
     }
 
     /// The best recording (highest average frame rate) of a setup: the game's recordings made
-    /// with that Wine build and graphics layer.
-    func bestResult(for game: Game, wine: String, graphics: GraphicsBackend) -> PerformanceSummary? {
+    /// with that Wine build and graphics layer build (`layer`, "id@version"; nil for WineD3D).
+    func bestResult(for game: Game, wine: String, layer: String?) -> PerformanceSummary? {
         guard let engine else { return nil }
-        let layer = graphics == .wined3d ? nil : engine.components.graphicsLayer(graphics)?.id
         return engine.performanceRecords(for: game.id)
             .filter { $0.wine == wine && $0.graphics == layer }
             .map(\.summary)
             .max { $0.fpsAverage < $1.fpsAverage }
+    }
+
+    /// The best recording of the game's own setup.
+    func bestResult(for game: Game) -> PerformanceSummary? {
+        guard let engine, let stack = try? engine.selectStack(for: game) else { return nil }
+        return bestResult(for: game, wine: stack.wine.manifest.composedFrom?.first ?? stack.wine.id, layer: stack.graphics?.id)
+    }
+
+    /// The best recording of a trial: its Wine with the graphics layer build it plays with.
+    func bestResult(for game: Game, trial: GameTrial) -> PerformanceSummary? {
+        guard let engine else { return nil }
+        let layer = (try? engine.selectStack(for: engine.trialGame(game, trial)))?.graphics?.id
+        return bestResult(for: game, wine: trial.wine, layer: layer)
     }
 
     private func refreshWorkshopGame(_ id: String) {
