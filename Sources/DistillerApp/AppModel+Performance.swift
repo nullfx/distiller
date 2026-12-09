@@ -34,6 +34,17 @@ extension AppModel {
         session.show()
     }
 
+    /// The DPI of `game`'s bottle (Workshop ▸ Bottle ▸ Text size); applies from its next start.
+    func setDPI(_ dpi: Int?, for game: Game) {
+        guard let engine else { return }
+        do {
+            try engine.setDPI(dpi, for: game)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        reload()
+    }
+
     /// The Metal HUD in `game`'s launches (Settings ▸ Performance & display).
     func setMetalHUD(_ mode: MetalHUD, for game: Game) {
         guard let engine else { return }

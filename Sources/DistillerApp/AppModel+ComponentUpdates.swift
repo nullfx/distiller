@@ -119,7 +119,9 @@ extension AppModel {
     func setStayOn(_ kind: ComponentKind, id: String?, for game: Game) {
         guard let engine else { return }
         do {
-            let component = id.flatMap { id in engine.components.installed().first { $0.id == id } }
+            // The graphics choices include the layer the game's Wine includes, which isn't installed on its own.
+            let choices = kind == .graphics ? (try? engine.versions(for: game))?.graphics?.options ?? [] : []
+            let component = id.flatMap { id in (engine.components.installed() + choices).first { $0.id == id } }
             try engine.setStayOn(kind, component, for: game)
         } catch {
             errorMessage = error.localizedDescription

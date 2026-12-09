@@ -83,6 +83,57 @@ extension ComponentsCommand {
         }
     }
 
+    struct Keep: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Keep an installed version even when no game needs it, so cleanup never removes it.",
+            discussion: "  distiller components keep dxmt@0.74\n  distiller components keep dxmt@0.74 --off"
+        )
+
+        @Argument(help: "A component as id@version, from 'distiller components list'.")
+        var component: String
+
+        @Flag(help: "Stop keeping it (cleanup may then remove it if nothing needs it).")
+        var off = false
+
+        func run() throws {
+            let engine = try makeEngine()
+            guard engine.components.installed().contains(where: { $0.id == component }) else {
+                throw ValidationError("No installed component \(component). See 'distiller components list'.")
+            }
+            try engine.components.setKept(component, !off)
+            print(off ? "No longer keeping \(component)." : "Keeping \(component).")
+        }
+    }
+
+    struct Skip: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Skip a version that broke your games: it's removed and never installed as an update; newer versions still are.",
+            discussion: "  distiller components skip wine-staging@11.23\n  distiller components skip wine-staging@11.23 --off"
+        )
+
+        @Argument(help: "A component as id@version.")
+        var component: String
+
+        @Flag(help: "Stop skipping it.")
+        var off = false
+
+        func run() throws {
+            let engine = try makeEngine()
+            let parts = component.split(separator: "@", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { throw ValidationError("Give the component as id@version, such as wine-staging@11.23.") }
+            if off {
+                try engine.components.setSkipped(component, false)
+                print("No longer skipping \(component).")
+                return
+            }
+            if let kept = try engine.skipVersion(parts[0], version: parts[1]) {
+                print("Skipping \(component). \(kept)")
+            } else {
+                print("Skipping \(component): removed if it was installed, and never installed as an update.")
+            }
+        }
+    }
+
     struct Clean: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Remove component versions nothing needs any more.")
 
@@ -194,6 +245,45 @@ struct AppCommand: AsyncParsableCommand {
             await AppBundleCheck.detach(mounted.mountPoint)
             print("Checked: \(image.path)")
         }
+    }
+}
+
+// MARK: - games dpi
+
+struct GameDPICommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "dpi",
+        abstract: "Show or set how big Windows programs in a game's bottle draw their text and controls.",
+        discussion: """
+        Windows' DPI for the bottle, 96 (100%) to 480 (500%). With Retina mode on, Windows programs
+        draw at the display's full pixel density, so 192 looks like the Mac's own size. Applies the
+        next time the game starts. A launcher's games share its bottle and its DPI.
+          distiller games dpi <game> 168
+          distiller games dpi <game> default
+        """
+    )
+
+    @Argument(help: "The game ID, from 'distiller games'.")
+    var game: String
+
+    @Argument(help: "96–480, or 'default'. Omit to show it.")
+    var dpi: String?
+
+    func run() throws {
+        let engine = try makeEngine()
+        let entry = try findGame(game, in: engine)
+        if let dpi {
+            if dpi == "default" {
+                try engine.setDPI(nil, for: entry)
+            } else if let value = Int(dpi) {
+                try engine.setDPI(value, for: entry)
+            } else {
+                throw ValidationError("Give a number from \(Bottle.dpiRange.lowerBound) to \(Bottle.dpiRange.upperBound), or 'default'.")
+            }
+        }
+        let bottle = try engine.bottles.bottle(id: entry.bottleID)
+        let value = bottle.dpi ?? 96
+        print("\(entry.title): \(value) DPI (\(value * 100 / 96)% in Windows)\(bottle.dpi == nil ? ", Wine's default" : "").")
     }
 }
 

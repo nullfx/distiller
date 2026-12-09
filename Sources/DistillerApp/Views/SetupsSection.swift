@@ -17,10 +17,11 @@ struct SetupsSection: View {
         model.running[owner.id] != nil || model.running[game.id] != nil || model.isLauncherActive(owner) || model.busyMessage != nil
     }
 
-    private var current: (wine: String, graphics: GraphicsBackend)? {
+    private var current: (wine: String, graphics: String)? {
         guard let engine = model.engine, let stack = try? engine.selectStack(for: game) else { return nil }
         let wine = stack.wine.manifest.composedFrom?.first ?? stack.wine.id
-        return (wine, engine.resolve(game.recipe, overrides: game.overrides).graphics)
+        let extras = (engine.extraIDs(for: game) ?? []).map(GameTrial.extraName)
+        return (wine, ([stack.graphics?.manifest.displayName ?? GraphicsBackend.wined3d.displayName] + extras).joined(separator: " + "))
     }
 
     static func names(_ games: [Game]) -> String {
@@ -36,9 +37,9 @@ struct SetupsSection: View {
     var body: some View {
         Section {
             if let current {
-                SetupRow(title: "\(current.wine.replacingOccurrences(of: "@", with: " ")) + \(current.graphics.displayName)",
+                SetupRow(title: "\(current.wine.replacingOccurrences(of: "@", with: " ")) + \(current.graphics)",
                          detail: "The game's setup",
-                         result: model.bestResult(for: game, wine: current.wine, graphics: current.graphics))
+                         result: model.bestResult(for: game))
             }
             if !sharing.isEmpty {
                 Label("These are \(owner.title)'s setups: \(owner.title) and its games share one bottle, so a setup used here changes \(SetupsSection.names(sharing)) too.",
@@ -107,7 +108,7 @@ private struct TrialRow: View {
     @State private var isConfirmingUse = false
 
     var body: some View {
-        SetupRow(title: trial.label, detail: method, result: model.bestResult(for: game, wine: trial.wine, graphics: trial.graphics)) {
+        SetupRow(title: trial.label, detail: method, result: model.bestResult(for: game, trial: trial)) {
             if model.running[game.id] != nil {
                 Button("Stop") { model.stop(game) }
             } else {
@@ -159,9 +160,55 @@ private struct TrySetupSheet: View {
     let sharing: [Game]
     @State private var wineID: String?
     @State private var graphics: GraphicsBackend = .wined3d
+    /// `GameTrial.graphicsBuild`: nil for the latest version (follows updates).
+    @State private var graphicsBuild: String?
+    /// `GameTrial.wrapper` and `.vulkanDriver`: nil for none (the Wine build's own driver).
+    @State private var wrapper: String?
+    @State private var vulkanDriver: String?
+
+    private var wrappers: [TrialExtra] { model.engine?.trialExtras(.wrapper) ?? [] }
+    private var vulkanDrivers: [TrialExtra] { model.engine?.trialExtras(.vulkan) ?? [] }
+    /// A launcher starts its games with its own environment, so its setups can't use these yet.
+    private var canUseExtras: Bool { sharing.isEmpty && !(model.engine?.isLauncher(owner) ?? false) }
 
     private var wines: [TrialWine] { model.engine?.trialWines() ?? [] }
     private var wine: TrialWine? { wines.first { $0.id == wineID } }
+    private var builds: [TrialGraphicsBuild] { model.engine?.trialGraphicsBuilds(graphics, wine: wine) ?? [] }
+    private var included: TrialIncludedLayer? { model.engine?.trialIncludedLayer(graphics, wine: wine) }
+
+    /// Says whether the chosen Wine ships its own build of the layer, so the choice is visible
+    /// even when it isn't there.
+    private var includedNote: String? {
+        let layer = graphics.displayName
+        switch included {
+        case .included(let wine)?: return "\(wine) ships its own \(layer): choose it under Included with \(wine) to compare it with the separate builds."
+        case .none(let wine)?: return "\(wine) doesn't ship its own \(layer), so only separate builds are listed."
+        case .unknown(let wine)?: return "Whether \(wine) ships its own \(layer) shows once it's installed (try it once with a separate build)."
+        case nil: return wine == nil ? "Choose a Wine build to see whether it ships its own \(layer)." : nil
+        }
+    }
+
+    /// Older Direct3D (a wrapper, for any layer) and, with DXVK, the Vulkan driver.
+    @ViewBuilder private var extraPickers: some View {
+        if !wrappers.isEmpty {
+            Picker("Older Direct3D", selection: $wrapper) {
+                Text("As the game draws (no wrapper)").tag(String?.none)
+                ForEach(wrappers) { extra in
+                    Text(extra.problem == nil ? extra.displayName : "\(extra.displayName) (known problem)").tag(Optional(extra.id))
+                }
+            }
+            .help("For games made for DirectDraw or Direct3D 8 or 9: a wrapper draws them with Direct3D 11, which \(graphics == .wined3d ? "a graphics layer such as DXMT" : graphics.displayName) takes to Metal.")
+        }
+        if graphics == .dxvk, !vulkanDrivers.isEmpty {
+            Picker("Vulkan driver", selection: $vulkanDriver) {
+                Text("Included with the Wine").tag(String?.none)
+                ForEach(vulkanDrivers) { extra in
+                    Text(extra.problem == nil ? extra.displayName : "\(extra.displayName) (known problem)").tag(Optional(extra.id))
+                }
+            }
+            .help("DXVK draws with Vulkan, which MoltenVK turns into Metal. Another MoltenVK can fix or break a game; recordings are kept apart.")
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -183,8 +230,40 @@ private struct TrySetupSheet: View {
                         Text(backend.displayName).tag(backend)
                     }
                 }
+                if graphics != .wined3d {
+                    Picker("Build", selection: $graphicsBuild) {
+                        Section("Separate downloads") {
+                            ForEach(builds.filter { $0.build != BundledGraphics.build }) { build in
+                                Text(build.problem == nil ? build.displayName : "\(build.displayName) (known problem)").tag(build.build)
+                            }
+                        }
+                        if case .included(let name)? = included {
+                            Section("Included with \(name)") {
+                                ForEach(builds.filter { $0.build == BundledGraphics.build }) { build in
+                                    Text(build.displayName).tag(build.build)
+                                }
+                            }
+                        }
+                    }
+                    .help("Latest version follows updates; Stay on keeps one version. A Wine build that ships its own \(graphics.displayName), which its publisher may have tuned for it, is listed under Included with.")
+                    if let includedNote {
+                        Text(includedNote).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if canUseExtras { extraPickers }
             }
             .formStyle(.grouped)
+            .onChange(of: graphics) {
+                graphicsBuild = nil
+                if graphics != .dxvk { vulkanDriver = nil }
+            }
+            .onChange(of: wineID) { if !builds.contains(where: { $0.build == graphicsBuild }) { graphicsBuild = nil } }
+            if let problem = builds.first(where: { $0.build == graphicsBuild })?.problem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("DXMT and D3DMetal need a CrossOver-based Wine, such as Sikarugir's. D3DMetal comes from your own Game Porting Toolkit download. Anything missing is downloaded from its publisher and checked first.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -193,7 +272,10 @@ private struct TrySetupSheet: View {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Try It") {
-                    if let wine { model.createTrial(for: game, wine: wine, graphics: graphics) }
+                    if let wine {
+                        model.createTrial(for: game, wine: wine, graphics: graphics, graphicsBuild: graphicsBuild,
+                                          wrapper: canUseExtras ? wrapper : nil, vulkanDriver: canUseExtras ? vulkanDriver : nil)
+                    }
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)

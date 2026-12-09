@@ -11,6 +11,14 @@ struct ComponentsView: View {
     @State private var importKind: ImportKind?
     @State private var isImporting = false
     @State private var pendingWineImport: PendingImport?
+    /// Components whose versions are shown.
+    @State private var expanded: Set<String> = []
+    /// Only components with an installed version, or everything Distiller can install.
+    @AppStorage("componentsShowInstalledOnly") private var installedOnly = false
+
+    private func shown(_ kind: ComponentKind) -> [ComponentListing] {
+        model.componentListings.filter { $0.kind == kind && (!installedOnly || $0.isInstalled) }
+    }
 
     var body: some View {
         List {
@@ -30,12 +38,21 @@ struct ComponentsView: View {
 
             ForEach(ComponentKind.allCases, id: \.self) { kind in
                 Section(kind.displayName) {
-                    let items = model.components.filter { $0.manifest.kind == kind }
+                    let items = shown(kind)
                     if items.isEmpty {
                         Text(emptyText(for: kind)).foregroundStyle(.secondary)
                     }
-                    ForEach(items) { component in
-                        ComponentRow(component: component)
+                    ForEach(items) { listing in
+                        ComponentListingRow(listing: listing, expanded: expanded.contains(listing.id)) {
+                            withAnimation(.snappy) {
+                                if expanded.contains(listing.id) { expanded.remove(listing.id) } else { expanded.insert(listing.id) }
+                            }
+                        }
+                        if expanded.contains(listing.id) {
+                            ForEach(listing.versions) { version in
+                                ComponentVersionRow(listing: listing, version: version)
+                            }
+                        }
                     }
                 }
             }
@@ -59,6 +76,14 @@ struct ComponentsView: View {
     /// Check for Updates, the Setup Assistant, and Add Component (kept out of `body`, which is
     /// otherwise slow to type-check).
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Picker("Show", selection: $installedOnly) {
+                Text("All").tag(false)
+                Text("Installed").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .help("Everything Distiller can install, or only what's on this Mac")
+        }
         ToolbarItemGroup {
             Button {
                 model.checkForComponentUpdates()
@@ -114,71 +139,173 @@ struct ComponentsView: View {
     }
 
     private func emptyText(for kind: ComponentKind) -> String {
+        if installedOnly { return "None installed. Choose All to see what Distiller can install." }
         switch kind {
-        case .wine: return "Import a Wine build to create bottles."
-        case .graphics: return "Download DXMT or DXVK from the Add Component menu, or import D3DMetal from Apple's Game Porting Toolkit."
-        case .winetricks: return "Import the winetricks script to let recipes install runtime libraries."
+        case .wine: return "No Wine builds are known yet. Import one from the Add Component menu."
+        case .graphics: return "Import D3DMetal from Apple's Game Porting Toolkit from the Add Component menu."
+        case .winetricks: return "No winetricks source is known yet."
+        case .wrapper: return "No Direct3D wrappers are known yet. They take older games' DirectDraw and Direct3D 8 or 9 to Direct3D 11 for the graphics layer."
+        case .vulkan: return "No Vulkan drivers are known yet. Wine builds ship their own."
         }
     }
 }
 
-struct ComponentRow: View {
+/// A component in the catalogue: a source (or something imported), what's installed of it,
+/// and what's newer. Its chevron shows every version.
+struct ComponentListingRow: View {
     @Environment(AppModel.self) private var model
-    let component: InstalledComponent
-
-    /// An update for this component, shown on the row of its active version.
-    private var update: ComponentUpdate? {
-        guard model.activeComponentIDs.contains(component.id) else { return nil }
-        return model.componentUpdates.first { $0.id == component.manifest.id }
-    }
-
-    /// Whether more than one version of this component is installed (only then does "active" mean anything).
-    private var hasOtherVersions: Bool {
-        model.components.contains { $0.manifest.id == component.manifest.id && $0.id != component.id }
-    }
+    let listing: ComponentListing
+    let expanded: Bool
+    let toggle: () -> Void
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(component.manifest.displayName)
-                Text([component.manifest.version, component.manifest.arch.rawValue, component.manifest.family ?? component.manifest.provides?.displayName]
-                    .compactMap { $0 }
-                    .joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        HStack(spacing: 10) {
+            Button(action: toggle) {
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 14)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(listing.name)
+                            if listing.origin == .yours { badge("Added by you") }
+                        }
+                        Text(listing.details).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             Spacer()
-            if let update {
-                Text("\(update.availableVersion) available")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .help(update.heldVersion.map { "You're keeping \($0) active, so automatic updates skip this one." } ?? "")
-                Button("Update") { model.installComponentUpdate(update) }
-                    .controlSize(.small)
-                    .disabled(model.busyMessage != nil)
-            } else if let games = model.keptForGames[component.id], !model.activeComponentIDs.contains(component.id) {
-                Text("Kept for \(games.joined(separator: ", "))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .help("These games stay on this version (their Bottle settings in the workshop), so it isn't removed.")
-            } else if hasOtherVersions {
-                if model.activeComponentIDs.contains(component.id) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.tint)
-                        .help("Active: new games use this version, and games that follow updates move to it.")
-                } else if model.unusedComponents.contains(component) {
-                    Text("Not needed").font(.caption).foregroundStyle(.secondary)
-                        .help("No game needs this version any more. It's removed with the next update.")
+            status
+        }
+        .contextMenu { menu }
+    }
+
+    @ViewBuilder private var status: some View {
+        if listing.updatesPaused {
+            Label("Updates paused", systemImage: "pause.circle")
+                .labelStyle(.titleAndIcon).font(.caption).foregroundStyle(.secondary)
+                .help("New versions aren't offered or installed. Right-click to take them again.")
+        }
+        if let newer = listing.newerVersion, !listing.updatesPaused {
+            Text("\(newer.version) available").font(.caption).foregroundStyle(.secondary)
+            Button("Update") {
+                // Through the update path, which also removes versions nothing needs.
+                if let update = model.componentUpdates.first(where: { $0.id == listing.id }) {
+                    model.installComponentUpdate(update)
+                } else {
+                    model.installVersion(listing, newer)
                 }
             }
+                .controlSize(.small).disabled(model.busyMessage != nil)
+        } else if listing.isInstalled {
+            Text(listing.installedVersions.map(\.version).joined(separator: ", "))
+                .font(.caption).foregroundStyle(.secondary)
+        } else if let newest = listing.versions.first(where: { $0.listed != nil && $0.problem == nil }) {
+            Button("Install \(newest.version)") { model.installVersion(listing, newest) }
+                .controlSize(.small).disabled(model.busyMessage != nil)
+        } else {
+            Text("No versions listed yet").font(.caption).foregroundStyle(.secondary)
         }
-        .contextMenu {
-            if !model.activeComponentIDs.contains(component.id) {
-                Button("Make Active") { model.makeActive(component) }
-                    .help("Use this version for new games and games that follow updates. Choosing an older version keeps this component there: automatic updates skip it.")
+    }
+
+    @ViewBuilder private var menu: some View {
+        if listing.source != nil {
+            Toggle("Take New Versions", isOn: Binding(
+                get: { !listing.updatesPaused },
+                set: { model.setUpdatesPaused(listing, !$0) }
+            ))
+        }
+        if let homepage = listing.source.flatMap({ URL(string: $0.homepage) }) {
+            Button("Open Publisher's Page") { NSWorkspace.shared.open(homepage) }
+        }
+    }
+
+    private func badge(_ text: String) -> some View {
+        Text(text).font(.caption2).padding(.horizontal, 5).padding(.vertical, 1)
+            .background(.quaternary, in: Capsule())
+    }
+}
+
+/// One version of a component: installed or listed, active, kept, kept for games, or with a
+/// known problem; Install, or (installed) Make Active, Keep and Move to Trash.
+struct ComponentVersionRow: View {
+    @Environment(AppModel.self) private var model
+    let listing: ComponentListing
+    let version: ComponentListing.Version
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(version.version).monospacedDigit()
+            if let published = version.published {
+                Text(published).font(.caption).foregroundStyle(.tertiary)
             }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([component.directory]) }
-            Button("Move to Trash", role: .destructive) { model.removeComponent(component) }
+            if let problem = version.problem {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    .help("Not chosen automatically: \(problem)")
+            }
+            Spacer()
+            markers
+            if !version.isInstalled, version.listed != nil {
+                Button("Install") { model.installVersion(listing, version) }
+                    .controlSize(.small).disabled(model.busyMessage != nil)
+                    .help(version.problem.map { "Known problem: \($0)" } ?? "Download it from \(listing.source?.publisher ?? "its publisher") and check it against its published checksum.")
+            }
+        }
+        .padding(.leading, 34)
+        .contextMenu { menu }
+    }
+
+    @ViewBuilder private var markers: some View {
+        if version.isActive && listing.installedVersions.count > 1 {
+            Label("Active", systemImage: "checkmark.circle.fill").labelStyle(.iconOnly).foregroundStyle(.tint)
+                .help("Active: new games use this version, and games that follow updates move to it.")
+        }
+        if version.isKept {
+            Label("Kept", systemImage: "pin.fill").labelStyle(.iconOnly).foregroundStyle(.secondary)
+                .help("Kept: stays installed even when no game needs it.")
+        }
+        if version.isSkipped {
+            Text("Skipped").font(.caption).foregroundStyle(.secondary)
+                .help("You skipped this version: it isn't installed as an update. Right-click to stop skipping it.")
+        }
+        if !version.games.isEmpty {
+            Text("Kept for \(version.games.joined(separator: ", "))").font(.caption).foregroundStyle(.secondary)
+                .help("These games stay on this version (Bottle ▸ Versions in the workshop), so it isn't removed.")
+        } else if version.isUnused {
+            Text("Not needed").font(.caption).foregroundStyle(.secondary)
+                .help("No game needs this version. It's removed after the next update unless you keep it (right-click ▸ Keep).")
+        } else if version.isInstalled && !version.isActive {
+            Text("Installed").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        if let installed = version.installed {
+            if !version.isActive {
+                Button("Make Active") { model.makeActive(installed) }
+            }
+            Toggle("Keep Even When No Game Needs It", isOn: Binding(
+                get: { version.isKept },
+                set: { model.setKept(installed, $0) }
+            ))
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([installed.directory]) }
+            Divider()
+            if listing.source != nil {
+                Button("Skip This Version…") { model.skipVersion(listing, version) }
+                    .help("Remove it and never install it as an update; newer versions still install.")
+            }
+            Button("Move to Trash", role: .destructive) { model.removeComponent(installed) }
+        } else if version.listed != nil {
+            Button("Install") { model.installVersion(listing, version) }
+            if version.isSkipped {
+                Button("Stop Skipping") { model.unskipVersion(listing, version) }
+            } else {
+                Button("Skip This Version") { model.skipVersion(listing, version) }
+            }
         }
     }
 }

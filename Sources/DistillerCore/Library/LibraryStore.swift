@@ -80,6 +80,8 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
         /// restores them).
         public var previousStack: StackSpec?
         public var previousGraphicsOverride: GraphicsBackend?
+        /// The graphics layer build chosen on this Mac before (`LocalOverrides.graphicsBuild`).
+        public var previousGraphicsBuild: String?
 
         enum CodingKeys: String, CodingKey {
             case previousBottleID = "previous_bottle_id"
@@ -87,6 +89,7 @@ public struct Game: Codable, Identifiable, Equatable, Sendable, Hashable {
             case askedAt = "asked_at"
             case previousStack = "previous_stack"
             case previousGraphicsOverride = "previous_graphics_override"
+            case previousGraphicsBuild = "previous_graphics_build"
         }
 
         public init(previousBottleID: String, rebuiltAt: Date, askedAt: Date? = nil,

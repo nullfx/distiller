@@ -19,18 +19,23 @@ import Yams
 /// and, when it ships D3DMetal, labelled (`containsD3DMetal`) so players see it before downloading.
 public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
-        case wine, graphics, winetricks
+        case wine, graphics, winetricks, wrapper, vulkan
     }
 
     public struct GitHubRelease: Codable, Equatable, Sendable {
         /// "owner/name".
         public var repository: String
-        /// Matches the file to download; its first capture group is the version.
+        /// Matches the file to download; its first capture group is the version, unless
+        /// `release` is given.
         public var asset: String
+        /// Matches the release's tag, for files whose names don't carry the version (or carry
+        /// it differently): only matching releases count, and its first group is the version.
+        public var release: String?
 
-        public init(repository: String, asset: String) {
+        public init(repository: String, asset: String, release: String? = nil) {
             self.repository = repository
             self.asset = asset
+            self.release = release
         }
     }
 
@@ -106,11 +111,115 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
         public var arch: CPUArch?
         /// For graphics layers.
         public var backend: GraphicsBackend?
+        /// Wrappers: the graphics APIs games use that it takes over (ddraw, d3d8, d3d9, glide).
+        public var accepts: [String]?
+        /// Wrappers: what it draws with (d3d11, d3d12), which the graphics layer must provide.
+        public var outputs: String?
 
-        public init(family: String? = nil, arch: CPUArch? = nil, backend: GraphicsBackend? = nil) {
+        public init(family: String? = nil, arch: CPUArch? = nil, backend: GraphicsBackend? = nil,
+                    accepts: [String]? = nil, outputs: String? = nil) {
             self.family = family
             self.arch = arch
             self.backend = backend
+            self.accepts = accepts
+            self.outputs = outputs
+        }
+    }
+
+    /// Wrappers and Vulkan drivers: how Distiller puts the download to use, as a fixed set of
+    /// data-only steps (so new ones need no code). Paths are inside the download.
+    public struct Apply: Codable, Equatable, Hashable, Sendable {
+        /// Windows DLLs copied into the game's bottle and set to native for its launches.
+        public struct DLLs: Codable, Equatable, Hashable, Sendable {
+            public enum Folder: String, Codable, Sendable {
+                /// 64-bit DLLs.
+                case system32
+                /// 32-bit DLLs.
+                case syswow64
+            }
+            public var from: String
+            public var to: Folder
+            public var files: [String]
+
+            public init(from: String, to: Folder, files: [String]) {
+                self.from = from
+                self.to = to
+                self.files = files
+            }
+        }
+
+        /// An INI-style file copied into the Windows user's AppData\Roaming (`to`), with
+        /// `section.key` values set.
+        public struct Config: Codable, Equatable, Hashable, Sendable {
+            public var from: String
+            public var to: String
+            public var set: [String: String]?
+
+            public init(from: String, to: String, set: [String: String]? = nil) {
+                self.from = from
+                self.to = to
+                self.set = set
+            }
+        }
+
+        public var dlls: [DLLs]?
+        public var config: [Config]?
+        /// Vulkan drivers: the driver's manifest (JSON) the Vulkan loader is pointed at.
+        public var icd: String?
+
+        public init(dlls: [DLLs]? = nil, config: [Config]? = nil, icd: String? = nil) {
+            self.dlls = dlls
+            self.config = config
+            self.icd = icd
+        }
+
+        /// The DLL overrides that make a game's launches use the copied DLLs: each file's name
+        /// without `.dll`, lowercased, native.
+        public var dllOverrides: [String: String] {
+            var overrides: [String: String] = [:]
+            for set in dlls ?? [] {
+                for file in set.files {
+                    overrides[String(file.lowercased().dropLast(4))] = "n"
+                }
+            }
+            return overrides
+        }
+
+        static let pathPattern = "^[A-Za-z0-9 _.+-]+(/[A-Za-z0-9 _.+-]+)*$"
+        static let dllPattern = "^[A-Za-z0-9_-]{1,60}\\.dll$"
+
+        /// A relative path with no `.` or `..` parts.
+        static func isInside(_ path: String) -> Bool {
+            path.range(of: pathPattern, options: .regularExpression) != nil
+                && !path.split(separator: "/").contains { $0 == "." || $0 == ".." }
+        }
+
+        /// What's wrong with these steps, in plain words.
+        var problems: [String] {
+            var problems: [String] = []
+            for set in dlls ?? [] {
+                if !Self.isInside(set.from) { problems.append("\(set.from) must be a folder inside the download.") }
+                if set.files.isEmpty { problems.append("Name the DLLs to copy from \(set.from).") }
+                for file in set.files where file.range(of: Self.dllPattern, options: .regularExpression) == nil {
+                    problems.append("\(file) isn't a DLL name.")
+                }
+            }
+            for file in config ?? [] {
+                if !Self.isInside(file.from) { problems.append("\(file.from) must be a file inside the download.") }
+                if !Self.isInside(file.to) || file.to.split(separator: "/").count > 4 {
+                    problems.append("\(file.to) must be a path inside AppData\\Roaming.")
+                }
+                for (key, value) in file.set ?? [:] {
+                    if key.range(of: "^[A-Za-z0-9_]{1,40}\\.[A-Za-z0-9_]{1,60}$", options: .regularExpression) == nil {
+                        problems.append("\(key) must be section.key.")
+                    }
+                    if value.contains(where: { $0 == "\n" || $0 == "\r" || $0 == ";" }) || value.count > 100 {
+                        problems.append("The value for \(key) must be one line, without ;.")
+                    }
+                }
+            }
+            if let icd, !Self.isInside(icd) { problems.append("\(icd) must be a file inside the download.") }
+            return problems
         }
     }
 
@@ -135,20 +244,22 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
     /// The download includes Apple's D3DMetal. Complying with Apple's terms is the
     /// publisher's responsibility; Distiller says so and asks before downloading it.
     public var containsD3DMetal: Bool?
+    /// Wrappers and Vulkan drivers: how they're put to use.
+    public var apply: Apply?
     /// Oldest first.
     public var versions: [Version]
 
     public var id: String { tag }
 
     enum CodingKeys: String, CodingKey {
-        case schema, tag, kind, name, summary, publisher, homepage, license, recommended, watch, get, provides, versions
+        case schema, tag, kind, name, summary, publisher, homepage, license, recommended, watch, get, provides, versions, apply
         case librariesFrom = "libraries_from"
         case containsD3DMetal = "contains_d3dmetal"
     }
 
     public init(tag: String, kind: Kind, name: String, summary: String? = nil, publisher: String, homepage: String,
                 license: String, recommended: Bool? = nil, watch: Watch, provides: Provides, librariesFrom: String? = nil,
-                containsD3DMetal: Bool? = nil, versions: [Version] = []) {
+                containsD3DMetal: Bool? = nil, apply: Apply? = nil, versions: [Version] = []) {
         self.tag = tag
         self.kind = kind
         self.name = name
@@ -161,6 +272,7 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
         self.provides = provides
         self.librariesFrom = librariesFrom
         self.containsD3DMetal = containsD3DMetal
+        self.apply = apply
         self.versions = versions
     }
 
@@ -185,6 +297,7 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
         provides = try container.decodeIfPresent(Provides.self, forKey: .provides) ?? Provides()
         librariesFrom = try container.decodeIfPresent(String.self, forKey: .librariesFrom)
         containsD3DMetal = try container.decodeIfPresent(Bool.self, forKey: .containsD3DMetal)
+        apply = try container.decodeIfPresent(Apply.self, forKey: .apply)
         versions = try container.decodeIfPresent([Version].self, forKey: .versions) ?? []
         if schema == 1 { schema = Self.currentSchema }
     }
@@ -204,6 +317,7 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
         try container.encode(provides, forKey: .provides)
         try container.encodeIfPresent(librariesFrom, forKey: .librariesFrom)
         try container.encodeIfPresent(containsD3DMetal, forKey: .containsD3DMetal)
+        try container.encodeIfPresent(apply, forKey: .apply)
         try container.encode(versions, forKey: .versions)
     }
 
@@ -255,14 +369,17 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
         if let repository, repository.range(of: repositoryPattern, options: .regularExpression) == nil {
             problems.append("The repository must be owner/name, as on GitHub.")
         }
-        if let pattern = watch.githubRelease?.asset ?? watch.githubTag?.tag {
+        if let pattern = watch.githubRelease?.release ?? watch.githubRelease?.asset ?? watch.githubTag?.tag {
             if let regex = try? NSRegularExpression(pattern: pattern) {
                 if regex.numberOfCaptureGroups < 1 {
-                    problems.append("The file pattern needs a group, in parentheses, around the version.")
+                    problems.append("The \(watch.githubRelease?.release != nil ? "release" : "file") pattern needs a group, in parentheses, around the version.")
                 }
             } else {
-                problems.append("The file pattern isn't a valid regular expression.")
+                problems.append("The \(watch.githubRelease?.release != nil ? "release" : "file") pattern isn't a valid regular expression.")
             }
+        }
+        if let asset = watch.githubRelease?.asset, watch.githubRelease?.release != nil, (try? NSRegularExpression(pattern: asset)) == nil {
+            problems.append("The file pattern isn't a valid regular expression.")
         }
         if let homebrew = watch.homebrew {
             let names = [homebrew.cask, homebrew.formula].compactMap { $0 }
@@ -293,7 +410,26 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
             if provides.backend == nil { problems.append("Say which graphics backend the layer provides.") }
         case .winetricks:
             if provides.family != nil || provides.backend != nil { problems.append("winetricks provides no family or backend.") }
+        case .wrapper:
+            let apis: Set<String> = ["ddraw", "d3d8", "d3d9", "glide"]
+            if (provides.accepts ?? []).isEmpty || !(provides.accepts ?? []).allSatisfy(apis.contains) {
+                problems.append("Say which graphics APIs the wrapper takes over: ddraw, d3d8, d3d9 or glide.")
+            }
+            if !["d3d11", "d3d12"].contains(provides.outputs ?? "") { problems.append("Say what the wrapper draws with: d3d11 or d3d12.") }
+            if (apply?.dlls ?? []).isEmpty { problems.append("Say which DLLs the wrapper puts in the bottle (apply.dlls).") }
+            if apply?.icd != nil { problems.append("A wrapper has no Vulkan driver file.") }
+        case .vulkan:
+            if apply?.icd == nil { problems.append("Say where the Vulkan driver's manifest is in the download (apply.icd).") }
+            if apply?.dlls != nil || apply?.config != nil { problems.append("A Vulkan driver only names its manifest.") }
         }
+        if kind != .wrapper, provides.accepts != nil || provides.outputs != nil { problems.append("Only wrappers take over graphics APIs.") }
+        if [.wrapper, .vulkan].contains(kind) {
+            if provides.family != nil || provides.backend != nil { problems.append("A \(kind == .wrapper ? "wrapper" : "Vulkan driver") provides no family or backend.") }
+            if librariesFrom != nil { problems.append("Only Wine builds take libraries from another source.") }
+        } else if apply != nil {
+            problems.append("Only wrappers and Vulkan drivers have apply steps.")
+        }
+        problems += apply?.problems ?? []
         if recommended == true, kind != .wine { problems.append("Only Wine sources are recommended for a family.") }
         if let from = librariesFrom {
             if from == tag { problems.append("A source can't take libraries from itself.") }
@@ -344,9 +480,21 @@ public struct ComponentSource: Codable, Equatable, Sendable, Identifiable {
     }
 
     /// Which version a release file is, by `watch.githubRelease.asset`; nil if it doesn't match.
+    /// For a source that takes versions from release tags, use `version(of:release:)`.
     public func version(of assetName: String) -> String? {
         guard let asset = watch.githubRelease?.asset, let regex = try? NSRegularExpression(pattern: asset) else { return nil }
         return EnvironmentSetup.version(in: assetName, matching: regex)
+    }
+
+    /// Which version a file in release `release` is: by the release's tag when the source has a
+    /// release pattern (the file must still match `asset`), else by the file's name.
+    public func version(of assetName: String, release: String) -> String? {
+        guard let watched = watch.githubRelease else { return nil }
+        guard let tagPattern = watched.release else { return version(of: assetName) }
+        guard let asset = try? NSRegularExpression(pattern: watched.asset),
+              asset.firstMatch(in: assetName, range: NSRange(assetName.startIndex..., in: assetName)) != nil,
+              let tag = try? NSRegularExpression(pattern: tagPattern) else { return nil }
+        return EnvironmentSetup.version(in: release, matching: tag)
     }
 }
 

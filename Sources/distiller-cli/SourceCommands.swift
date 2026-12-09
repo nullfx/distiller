@@ -6,22 +6,31 @@ struct SourcesCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "sources",
         abstract: "Where Wine builds, graphics layers and winetricks come from: list sources and their versions, add one, install from it.",
-        subcommands: [List.self, Refresh.self, Files.self, Add.self, Install.self, Check.self, Repair.self]
+        subcommands: [List.self, Refresh.self, Files.self, Add.self, Install.self, Updates.self, Check.self, Repair.self]
     )
 
     struct List: ParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "List the sources Distiller knows (the published ones, then yours) and the versions each lists.")
+        static let configuration = CommandConfiguration(abstract: "List every Wine build, graphics layer and winetricks Distiller knows (published sources, yours, and what you imported) with each version: installed, active, kept, or with a known problem.")
+
+        @Flag(help: "Only components with an installed version.")
+        var installed = false
 
         func run() throws {
             let engine = try makeEngine()
-            let sources = engine.componentSources
-            for source in sources.all {
-                let mine = sources.isPublished(source.tag) ? "" : " (yours)"
-                let family = source.kind == .wine ? " family \(source.family)\(source.recommended == true ? " (recommended)" : "")," : ""
-                print("\(source.tag)\t\(source.kind.rawValue),\(family) \(source.license)\(mine)")
-                if source.versions.isEmpty { print("    no versions listed yet") }
-                for version in source.versions.reversed() {
-                    print("    \(version.version)\(version.published.map { "  \($0)" } ?? "")\(version.problem.map { "  (not used: \($0))" } ?? "")")
+            for listing in engine.componentListings() where !installed || listing.isInstalled {
+                let origin = listing.origin == .community ? "" : listing.origin == .yours ? " (yours)" : " (imported)"
+                let paused = listing.updatesPaused ? " (updates paused)" : ""
+                print("\(listing.id)\t\(listing.kind.rawValue)\t\(listing.name): \(listing.details)\(origin)\(paused)")
+                if listing.versions.isEmpty { print("    no versions listed yet") }
+                for version in listing.versions {
+                    var notes: [String] = []
+                    if version.isInstalled { notes.append(version.isActive ? "installed, active" : "installed") }
+                    if version.isKept { notes.append("kept") }
+                    if !version.games.isEmpty { notes.append("kept for \(version.games.joined(separator: ", "))") }
+                    if version.isUnused { notes.append("no game needs it") }
+                    if let problem = version.problem { notes.append("not chosen automatically: \(problem)") }
+                    let date = version.published.map { "  \($0)" } ?? ""
+                    print("    \(version.version)\(date)\(notes.isEmpty ? "" : "  (\(notes.joined(separator: "; ")))")")
                 }
             }
         }
@@ -94,6 +103,12 @@ struct SourcesCommand: AsyncParsableCommand {
                 }
                 if let problem = listed.problem { print("Note: \(tag) \(listed.version) has a known problem: \(problem)") }
                 result = try await setup.install(source, version: listed) { print($0) }
+                let newest = engine.components.installed().filter { $0.manifest.id == source.tag }
+                    .max { VersionNumber($0.manifest.version) < VersionNumber($1.manifest.version) }
+                if newest?.id != result.component.id {
+                    try engine.components.setKept(result.component.id, true)
+                    print("Kept \(result.component.id): it isn't the newest, so cleanup won't remove it (undo: distiller components keep \(result.component.id) --off).")
+                }
             } else {
                 guard version == nil else { throw ValidationError("\(tag) lists no versions yet; choose a file from its releases with --file.") }
                 var chosen: ReleaseFile?
@@ -112,6 +127,33 @@ struct SourcesCommand: AsyncParsableCommand {
             case false?: print("  Runs D3DMetal and DXMT: no (its macOS driver doesn't export the functions they need)")
             case nil: print("  Runs D3DMetal and DXMT: couldn't tell")
             }
+        }
+    }
+
+    struct Updates: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show, pause or resume new versions of one component.",
+            discussion: "Paused: update checks skip it, so it stays on the versions installed; you can still install another version with 'distiller sources install <tag> --version <v>'."
+        )
+
+        @Argument(help: "The source's tag, such as wine-staging.")
+        var tag: String
+
+        @Argument(help: "on (take new versions) or off (pause them). Omit to show.")
+        var setting: String?
+
+        func run() throws {
+            let engine = try makeEngine()
+            guard engine.componentListings().contains(where: { $0.id == tag }) else {
+                throw ValidationError("No component is tagged \(tag). See: distiller sources list")
+            }
+            switch setting {
+            case "on"?: try engine.components.setUpdatesPaused(tag, false)
+            case "off"?: try engine.components.setUpdatesPaused(tag, true)
+            case nil: break
+            default: throw ValidationError("Say on or off.")
+            }
+            print(engine.components.pausedUpdates().contains(tag) ? "\(tag): updates paused." : "\(tag): takes new versions.")
         }
     }
 

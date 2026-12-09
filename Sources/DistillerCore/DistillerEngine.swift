@@ -105,10 +105,34 @@ public final class DistillerEngine: @unchecked Sendable {
         }
         var graphics: InstalledComponent?
         if resolved.graphics != .wined3d {
-            graphics = try graphicsLayer(resolved.graphics, version: resolved.graphicsVersion, for: bottle)
+            graphics = try graphicsLayer(resolved.graphics, version: resolved.graphicsVersion, build: resolved.graphicsBuild,
+                                         wine: wine, for: bottle)
         }
+        // A Wine build's own layer is already in it: nothing to merge.
+        if let graphics, BundledGraphics.isBundled(graphics) { return (wine, graphics) }
         let composed = try StackComposer.compose(wine: wine, graphics: graphics, store: components)
         return (composed, graphics)
+    }
+
+    /// The graphics layer for a game: the build the player chose on this Mac
+    /// (`LocalOverrides.graphicsBuild`: a version, or the one included with `wine`), else
+    /// `graphicsLayer(_:version:for:)`.
+    func graphicsLayer(_ backend: GraphicsBackend, version: String?, build: String?, wine: InstalledComponent,
+                       for bottle: Bottle?) throws -> InstalledComponent {
+        switch build {
+        case nil:
+            return try graphicsLayer(backend, version: version, for: bottle)
+        case BundledGraphics.build?:
+            guard let layer = BundledGraphics.layer(backend, in: wine) else {
+                throw DistillerError.componentNotFound("\(backend.displayName) included with \(wine.manifest.displayName) (it doesn't include one; choose another build in the game's Versions)")
+            }
+            return layer
+        case let chosen?:
+            guard let layer = components.graphicsLayer(backend, version: chosen) else {
+                throw DistillerError.componentNotFound("\(backend.displayName) \(chosen), chosen for this game")
+            }
+            return layer
+        }
     }
 
     /// The graphics layer for `backend`: the version `bottle` stays on, if it stays on one of
@@ -271,8 +295,22 @@ public final class DistillerEngine: @unchecked Sendable {
         if let graphics = stack.graphics {
             try GraphicsPlacer.installPrefixDLLs(graphics, prefix: prefix)
         }
-        let env = WineEnvironment.build(prefix: prefix, wine: stack.wine, graphics: stack.graphics, resolved: resolved)
+        var env = WineEnvironment.build(prefix: prefix, wine: stack.wine, graphics: stack.graphics, resolved: resolved)
+        // A Direct3D wrapper and a Vulkan driver: their files in the bottle, their overrides and
+        // driver in this launch's environment. A launcher starts its games with its own
+        // environment, so a launcher's games can't use them yet.
+        var stackSpec = game.recipe.stack
+        stackSpec.graphics = resolved.graphics
+        if stackSpec.hasExtras {
+            guard game.launchedBy == nil else {
+                throw DistillerError.invalidRecipe("\(game.title) starts through its launcher, which doesn't pass a Direct3D wrapper or Vulkan driver on to it yet. Remove them from its setup.")
+            }
+            let extras = try stackExtras(for: stackSpec)
+            try extras.place(in: prefix, user: env["USER"] ?? NSUserName())
+            extras.apply(to: &env)
+        }
         applyKeyboardSettings(to: prefix)
+        applyDPI(of: bottle, to: prefix)
         // Following links matters for games used in place from another drive: Wine names a
         // file by the drive whose folder is nearest above it, so the real path runs the game
         // from D: (or E:, …) instead of from a link on C:.
@@ -319,6 +357,35 @@ public final class DistillerEngine: @unchecked Sendable {
             [("LeftCommandIsCtrl", ctrl), ("RightCommandIsCtrl", ctrl), ("LeftOptionIsAlt", alt), ("RightOptionIsAlt", alt)],
             key: #"Software\Wine\Mac Driver"#, in: prefix.appendingPathComponent("user.reg")
         )
+    }
+
+    /// The bottle's DPI (`Bottle.dpi`), written into its user.reg before every launch and run
+    /// (`HKEY_CURRENT_USER\Control Panel\Desktop`, `LogPixels`), like the keyboard settings; a
+    /// bottle that's running picks it up at its next start. A bottle without one is left alone,
+    /// so Wine's default (96), or a value set with Wine's own tools, stays as it is.
+    public func applyDPI(of bottle: Bottle, to prefix: URL) {
+        guard let dpi = bottle.dpi else { return }
+        writeDPI(.dword(UInt32(clamping: dpi)), to: prefix)
+    }
+
+    func writeDPI(_ value: UserRegistryFile.Value, to prefix: URL) {
+        _ = try? UserRegistryFile.set([("LogPixels", value)], key: #"Control Panel\Desktop"#,
+                                      in: prefix.appendingPathComponent("user.reg"))
+    }
+
+    /// Sets the DPI of `game`'s bottle (a launcher's game: the launcher's, which they share), or
+    /// nil for Wine's default. Applies from the bottle's next start.
+    @discardableResult
+    public func setDPI(_ dpi: Int?, for game: Game) throws -> Bottle {
+        if let dpi, !Bottle.dpiRange.contains(dpi) {
+            throw DistillerError.invalidRecipe("\(dpi) DPI is outside what Windows offers (\(Bottle.dpiRange.lowerBound)–\(Bottle.dpiRange.upperBound)).")
+        }
+        var bottle = try bottles.bottle(id: game.bottleID)
+        bottle.dpi = dpi == 96 ? nil : dpi
+        try bottles.save(bottle)
+        // Back to the default: the value goes now, when the player asks; launches leave it alone.
+        writeDPI(bottle.dpi.map { .dword(UInt32(clamping: $0)) } ?? .delete, to: bottles.prefix(of: bottle))
+        return bottle
     }
 
     /// Sets the Metal HUD for `game`'s launches (off clears it).
@@ -374,6 +441,7 @@ public final class DistillerEngine: @unchecked Sendable {
         }
         let env = WineEnvironment.build(prefix: bottles.prefix(of: bottle), wine: wine, graphics: nil, resolved: nil)
         applyKeyboardSettings(to: bottles.prefix(of: bottle))
+        applyDPI(of: bottle, to: bottles.prefix(of: bottle))
         return try runner.launch(
             program: program, arguments: arguments, wine: wine, environment: env,
             workingDirectory: nil, logName: "run-\(bottle.id)", onExit: onExit

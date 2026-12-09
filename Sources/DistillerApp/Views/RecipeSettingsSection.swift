@@ -13,6 +13,12 @@ struct RecipeSettings: Equatable {
     var argumentsText = ""
     var environmentText = ""
     var dllOverridesText = ""
+    /// A Direct3D wrapper's and a Vulkan driver's source tags (nil: none, the Wine build's own),
+    /// with any version the recipe pins.
+    var wrapper: String?
+    var wrapperVersion: String?
+    var vulkanDriver: String?
+    var vulkanDriverVersion: String?
 
     static let windowsVersions = ["win11", "win10", "win81", "win8", "win7", "winxp"]
 
@@ -27,6 +33,10 @@ struct RecipeSettings: Equatable {
         argumentsText = Self.joinArguments(recipe.launch?.args ?? [])
         environmentText = Self.lines(recipe.env ?? [:])
         dllOverridesText = Self.lines(recipe.prefix?.dllOverrides ?? [:])
+        wrapper = recipe.stack.wrapper
+        wrapperVersion = recipe.stack.wrapperVersion
+        vulkanDriver = recipe.stack.vulkanDriver
+        vulkanDriverVersion = recipe.stack.vulkanDriverVersion
     }
 
     // MARK: Tuning options (Performance & display)
@@ -91,6 +101,11 @@ struct RecipeSettings: Equatable {
     func apply(to recipe: inout Recipe) {
         recipe.stack.graphics = graphics
         recipe.stack.sync = sync
+        recipe.stack.wrapper = wrapper
+        recipe.stack.wrapperVersion = wrapper == nil ? nil : wrapperVersion
+        // A Vulkan driver only matters to DXVK (and Vulkan games, which say so themselves).
+        recipe.stack.vulkanDriver = vulkanDriver
+        recipe.stack.vulkanDriverVersion = vulkanDriver == nil ? nil : vulkanDriverVersion
         var prefix = recipe.prefix ?? PrefixSpec()
         prefix.windows = windowsVersion
         prefix.retina = retina ? true : nil
@@ -159,6 +174,12 @@ struct RecipeSettingsSections: View {
     var suggestedWinetricks: [String] = []
     /// Whether the launch-arguments field applies (it doesn't until a program is chosen).
     var showsArguments = true
+    /// Whether a wrapper and Vulkan driver can be chosen (not for a launcher's games, which the
+    /// launcher starts with its own environment).
+    var allowsExtras = true
+    /// The bottle's text size (DPI) being edited, shown under Retina resolution; nil before
+    /// there's a bottle (a new recipe) and for a launcher's games (their launcher's entry has it).
+    var textSize: Binding<Int>?
     /// The game's Metal HUD being edited (Save applies it); nil before there's a game and for a
     /// launcher's games.
     var metalHUD: Binding<MetalHUD>?
@@ -173,6 +194,7 @@ struct RecipeSettingsSections: View {
                 Text("Renders at your display's full pixel density: sharper, but up to four times the pixels, so often much slower. Turn it off first if a game is slow.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if let textSize { TextSizeControl(retina: settings.retina, value: textSize) }
             if let metalHUD { MetalHUDPicker(mode: metalHUD, graphics: settings.graphics) }
             let options = TuningOptions.options(for: settings.graphics)
             if options.isEmpty {
@@ -198,6 +220,39 @@ struct RecipeSettingsSections: View {
         return availableGraphics.contains(backend) ? backend.displayName : "\(backend.displayName) (not installed)"
     }
 
+    private func listings(_ kind: ComponentKind) -> [ComponentListing] {
+        model.componentListings.filter { $0.kind == kind && $0.source != nil }
+    }
+
+    private func label(_ listing: ComponentListing, pinned: String?) -> String {
+        let version = pinned ?? listing.installedVersions.first?.version
+        return [listing.name, version].compactMap { $0 }.joined(separator: " ") + (listing.isInstalled ? "" : " (to download)")
+    }
+
+    /// Older Direct3D through a wrapper, and (with DXVK) another Vulkan driver.
+    @ViewBuilder private var extraPickers: some View {
+        let wrappers = listings(.wrapper)
+        if !wrappers.isEmpty || settings.wrapper != nil {
+            Picker("Older Direct3D", selection: $settings.wrapper) {
+                Text("As the game draws (no wrapper)").tag(String?.none)
+                ForEach(wrappers) { listing in
+                    Text(label(listing, pinned: settings.wrapper == listing.id ? settings.wrapperVersion : nil)).tag(Optional(listing.id))
+                }
+            }
+            .help("For games made for DirectDraw or Direct3D 8 or 9: a wrapper draws them with Direct3D 11, which DXMT or D3DMetal take to Metal. It's part of the recipe, and installed when the game needs it.")
+        }
+        let drivers = listings(.vulkan)
+        if settings.graphics == .dxvk || settings.vulkanDriver != nil, !drivers.isEmpty || settings.vulkanDriver != nil {
+            Picker("Vulkan driver", selection: $settings.vulkanDriver) {
+                Text("Included with the Wine").tag(String?.none)
+                ForEach(drivers) { listing in
+                    Text(label(listing, pinned: settings.vulkanDriver == listing.id ? settings.vulkanDriverVersion : nil)).tag(Optional(listing.id))
+                }
+            }
+            .help("DXVK draws with Vulkan, which MoltenVK turns into Metal. Another version can fix or break a game.")
+        }
+    }
+
     var body: some View {
         Section {
             Picker("Graphics", selection: $settings.graphics) {
@@ -213,6 +268,7 @@ struct RecipeSettingsSections: View {
                 Text("ESync").tag(SyncMode.esync)
                 Text("None").tag(SyncMode.none)
             }
+            if allowsExtras { extraPickers }
         } header: {
             Text("Wine")
         } footer: {
