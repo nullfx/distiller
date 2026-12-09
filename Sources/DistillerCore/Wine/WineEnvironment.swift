@@ -106,6 +106,17 @@ public enum WineEnvironment {
     }
 
     /// Formats overrides the way `WINEDLLOVERRIDES` expects: "d3d11=n,b;dxgi=n".
+    /// Reads `WINEDLLOVERRIDES` back ("d3d9=n;ddraw=n,b"): each name with its value.
+    public static func parseDLLOverrides(_ text: String) -> [String: String] {
+        var overrides: [String: String] = [:]
+        for entry in text.split(separator: ";") {
+            let parts = entry.split(separator: "=", maxSplits: 1).map(String.init)
+            guard let names = parts.first, !names.isEmpty else { continue }
+            for name in names.split(separator: ",") { overrides[String(name)] = parts.count > 1 ? parts[1] : "" }
+        }
+        return overrides
+    }
+
     public static func dllOverrideString(_ overrides: [String: String]) -> String {
         overrides.keys.sorted().map { name in
             "\(name)=\(shortForm(overrides[name] ?? ""))"

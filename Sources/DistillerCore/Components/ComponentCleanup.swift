@@ -3,7 +3,7 @@ import Foundation
 /// Removes component versions nothing needs any more, after an update.
 ///
 /// A version is removable when it isn't the active version of its component, no game stays on
-/// it (`Bottle.stayOn`), Distiller can
+/// it (`Bottle.stayOn`), the player doesn't keep it (`ComponentStore.keptVersions`), Distiller can
 /// download it again (its source is an https address: imported components, such as D3DMetal
 /// from the player's own download, are never removed automatically), and, for a Wine build,
 /// every bottle can still be opened by another installed build (`DistillerEngine.wine(_:canOpen:madeBy:)`).
@@ -60,7 +60,7 @@ extension DistillerEngine {
     public func unusedComponents() -> [InstalledComponent] {
         ComponentCleanup.removable(
             installed: components.installed(), chosen: components.chosenActiveVersions(), bottles: bottles.list(),
-            keep: winesNeededByRestorePoints()
+            keep: winesNeededByRestorePoints().union(components.keptVersions())
         )
     }
 

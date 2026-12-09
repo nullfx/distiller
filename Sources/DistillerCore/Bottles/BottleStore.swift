@@ -41,6 +41,8 @@ public struct Bottle: Codable, Identifiable, Equatable, Sendable, Hashable {
                 case .wine: return wine
                 case .graphics: return graphics
                 case .winetricks: return winetricks
+                // A recipe pins these (stack.wrapper_version, stack.vulkan_driver_version).
+                case .wrapper, .vulkan: return nil
                 }
             }
             set {
@@ -48,6 +50,7 @@ public struct Bottle: Codable, Identifiable, Equatable, Sendable, Hashable {
                 case .wine: wine = newValue
                 case .graphics: graphics = newValue
                 case .winetricks: winetricks = newValue
+                case .wrapper, .vulkan: break
                 }
             }
         }

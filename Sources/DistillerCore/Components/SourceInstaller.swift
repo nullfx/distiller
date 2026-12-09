@@ -146,6 +146,10 @@ extension EnvironmentSetup {
             let component = try await installWinetricksArchive(archive, source: source, version: listed, staging: staging)
             return SourceInstallResult(component: component, version: listed, librariesFrom: nil, librariesAdded: 0,
                                        containsD3DMetal: false, exportsMacDriverFunctions: nil)
+        case .wrapper, .vulkan:
+            let component = try await installAppliedArchive(archive, source: source, version: listed, staging: staging)
+            return SourceInstallResult(component: component, version: listed, librariesFrom: nil, librariesAdded: 0,
+                                       containsD3DMetal: false, exportsMacDriverFunctions: nil)
         case .wine:
             break
         }
@@ -211,6 +215,58 @@ extension EnvironmentSetup {
         )
         if let alsoInPrefix = known?.alsoInPrefix, !alsoInPrefix.isEmpty { manifest.alsoInPrefix = alsoInPrefix }
         return try engine.components.importDirectory(component, manifest: manifest)
+    }
+
+    /// A wrapper or Vulkan driver: its download as it is, after checking every file its `apply`
+    /// steps name is there. A Vulkan driver's library must run on x86_64 (Wine runs under
+    /// Rosetta), and its manifest is offered as a regular driver (`is_portability_driver` off),
+    /// as for the drivers Wine builds ship.
+    func installAppliedArchive(_ archive: URL, source: ComponentSource, version: ComponentSource.Version,
+                               staging: URL) async throws -> InstalledComponent {
+        guard let apply = source.apply else {
+            throw DistillerError.setupFailed("\(source.name) doesn't say how it's put to use (apply).")
+        }
+        let folder = staging.appendingPathComponent("component", isDirectory: true)
+        try await Self.extract(archive, into: folder)
+        let fileManager = FileManager.default
+        func require(_ path: String) throws -> URL {
+            let url = folder.appendingPathComponent(path)
+            guard ComponentSource.Apply.isInside(path), fileManager.fileExists(atPath: url.path) else {
+                throw DistillerError.setupFailed("\(source.name) \(version.version)'s download has no \(path), which its source names.")
+            }
+            return url
+        }
+        for set in apply.dlls ?? [] {
+            for file in set.files { _ = try require("\(set.from)/\(file)") }
+        }
+        for config in apply.config ?? [] { _ = try require(config.from) }
+        if let icd = apply.icd {
+            let manifestURL = try require(icd)
+            guard var json = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any],
+                  var driver = json["ICD"] as? [String: Any], let library = driver["library_path"] as? String else {
+                throw DistillerError.setupFailed("\(icd) in \(source.name) \(version.version) isn't a Vulkan driver manifest.")
+            }
+            let libraryURL = library.hasPrefix("/") ? URL(fileURLWithPath: library)
+                : manifestURL.deletingLastPathComponent().appendingPathComponent(library).standardizedFileURL
+            guard libraryURL.path.hasPrefix(folder.standardizedFileURL.path + "/"), fileManager.fileExists(atPath: libraryURL.path) else {
+                throw DistillerError.setupFailed("\(source.name) \(version.version)'s driver library \(library) isn't in its download.")
+            }
+            guard MachOArchitectures.contains(.x86_64, in: libraryURL) else {
+                throw DistillerError.setupFailed("\(source.name) \(version.version)'s driver library has no x86_64 code, and Wine runs under Rosetta.")
+            }
+            if driver["is_portability_driver"] as? Bool == true {
+                driver["is_portability_driver"] = false
+                json["ICD"] = driver
+                try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]).write(to: manifestURL, options: .atomic)
+            }
+        }
+        var manifest = ComponentManifest(
+            id: source.tag, kind: source.kind.componentKind, version: version.version, displayName: "\(source.name) \(version.version)",
+            arch: source.provides.arch ?? .universal, license: source.license, source: version.url, sha256: version.sha256
+        )
+        manifest.apply = apply
+        manifest.outputs = source.provides.outputs
+        return try engine.components.importDirectory(folder, manifest: manifest)
     }
 
     /// winetricks from a release's source archive: its `src/winetricks` script.

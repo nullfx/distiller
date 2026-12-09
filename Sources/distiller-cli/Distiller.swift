@@ -103,7 +103,7 @@ struct ComponentsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "components",
         abstract: "Manage Wine builds, graphics layers and winetricks.",
-        subcommands: [List.self, Check.self, Update.self, Use.self, Clean.self, Updates.self, Import.self, ImportGPTK.self],
+        subcommands: [List.self, Check.self, Update.self, Use.self, Keep.self, Skip.self, Clean.self, Updates.self, Import.self, ImportGPTK.self],
         defaultSubcommand: List.self
     )
 
@@ -114,13 +114,15 @@ struct ComponentsCommand: AsyncParsableCommand {
             let engine = try makeEngine()
             let components = engine.components.installed()
             let active = Set(engine.components.activeComponents().map(\.id))
+            let kept = engine.components.keptVersions()
             if components.isEmpty {
                 print("No components yet. Import a Wine build with: distiller components import <folder> --kind wine …")
                 return
             }
             for component in components {
                 let extra = component.manifest.family ?? component.manifest.provides?.rawValue ?? ""
-                let state = active.contains(component.id) ? "active" : ""
+                let state = [active.contains(component.id) ? "active" : nil, kept.contains(component.id) ? "kept" : nil]
+                    .compactMap { $0 }.joined(separator: ", ")
                 print("\(component.manifest.kind.rawValue)\t\(component.id)\t\(component.manifest.arch.rawValue)\t\(extra)\t\(component.manifest.displayName)\t\(state)")
             }
         }
@@ -940,7 +942,7 @@ struct GameSetupsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "setups",
         abstract: "Try a game with another Wine or graphics layer, play it, then use a setup or discard it.",
-        subcommands: [List.self, Try.self, Play.self, Use.self, Discard.self, Wines.self]
+        subcommands: [List.self, Try.self, Play.self, Use.self, Discard.self, Wines.self, Builds.self]
     )
 
     static func game(_ id: String, engine: DistillerEngine) throws -> Game {
@@ -965,24 +967,27 @@ struct GameSetupsCommand: AsyncParsableCommand {
             let engine = try makeEngine()
             let game = try GameSetupsCommand.game(game, engine: engine)
             let records = engine.performanceRecords(for: game.id)
-            func best(_ wine: String, _ graphics: GraphicsBackend) -> String {
-                let layer = graphics == .wined3d ? nil : engine.components.graphicsLayer(graphics)?.id
-                guard let top = records.filter({ $0.wine == wine && $0.graphics == layer }).map(\.summary).max(by: { $0.fpsAverage < $1.fpsAverage }) else {
+            func best(_ wine: String, _ layer: String?, _ extras: [String]?) -> String {
+                guard let top = records.filter({ $0.wine == wine && $0.graphics == layer && ($0.extras ?? []) == (extras ?? []) }).map(\.summary).max(by: { $0.fpsAverage < $1.fpsAverage }) else {
                     return "not recorded"
                 }
                 return "best \(Int(top.fpsAverage.rounded())) FPS, 1% low \(Int(top.fps1PercentLow.rounded()))"
             }
             if let stack = try? engine.selectStack(for: game) {
                 let wine = stack.wine.manifest.composedFrom?.first ?? stack.wine.id
-                let graphics = engine.resolve(game.recipe, overrides: game.overrides).graphics
-                print("(the game's)\t\(wine) + \(graphics.displayName)\t\(best(wine, graphics))")
+                let graphics = stack.graphics?.manifest.displayName ?? GraphicsBackend.wined3d.displayName
+                let extras = engine.extraIDs(for: game)
+                let names = ([wine, graphics] + (extras ?? []).map { $0.replacingOccurrences(of: "@", with: " ") }).joined(separator: " + ")
+                print("(the game's)\t\(names)\t\(best(wine, stack.graphics?.id, extras))")
             }
             let sharing = engine.gamesSharingSetup(with: game)
             if !sharing.isEmpty {
                 print("These are \(engine.trialOwner(for: game).title)'s setups; using one also changes: " + sharing.map(\.title).joined(separator: ", "))
             }
             for trial in engine.trialOwner(for: game).trials ?? [] {
-                print("\(trial.id)\t\(trial.label)\t\(best(trial.wine, trial.graphics))")
+                let played = engine.trialGame(game, trial)
+                let layer = (try? engine.selectStack(for: played))?.graphics?.id
+                print("\(trial.id)\t\(trial.label)\t\(best(trial.wine, layer, engine.extraIDs(for: played)))")
             }
         }
     }
@@ -996,11 +1001,28 @@ struct GameSetupsCommand: AsyncParsableCommand {
         }
     }
 
+    struct Builds: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "List the builds of a graphics layer a setup can use: versions, and the one a Wine build includes.")
+        @Option(help: "dxvk, dxmt or d3dmetal.") var graphics: GraphicsBackend
+        @Option(help: "The Wine build, id@version: also lists the layer it includes, if it has one.") var wine: String?
+
+        func run() throws {
+            let engine = try makeEngine()
+            let choice = wine.flatMap { id in engine.trialWines().first { $0.id == id } }
+            for build in engine.trialGraphicsBuilds(graphics, wine: choice) {
+                print("\(build.build ?? "(latest)")\t\(build.displayName)\(build.problem.map { " (known problem: \($0))" } ?? "")")
+            }
+        }
+    }
+
     struct Try: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Make a setup to try: a copy of the game's bottle with another Wine (or its own bottle, for another graphics layer).")
         @Argument(help: "The game ID.") var game: String
         @Option(help: "The Wine build, id@version (see: distiller games setups wines).") var wine: String
         @Option(help: "wined3d, dxvk, dxmt or d3dmetal.") var graphics: GraphicsBackend = .wined3d
+        @Option(help: "Which build of the graphics layer: a version, or 'bundled' for the one the Wine build includes (see: distiller games setups builds).") var build: String?
+        @Option(help: "A Direct3D wrapper for older games, tag or tag@version (see: distiller sources list).") var wrapper: String?
+        @Option(help: "A Vulkan driver instead of the Wine build's, tag or tag@version, such as moltenvk@1.4.2.") var vulkanDriver: String?
         @Flag(help: "Install the recipe again into a fresh bottle instead of copying the game's bottle.") var reinstall = false
 
         func run() async throws {
@@ -1011,7 +1033,9 @@ struct GameSetupsCommand: AsyncParsableCommand {
             }
             var supplied = UserSupplied()
             if reinstall { supplied = (try? engine.rebuildItems(for: game)) ?? UserSupplied() }
-            let trial = try await engine.createTrial(for: game, wine: choice, graphics: graphics, reinstall: reinstall, supplied: supplied) { print("  \($0)") }
+            let trial = try await engine.createTrial(for: game, wine: choice, graphics: graphics, graphicsBuild: build,
+                                                     wrapper: wrapper, vulkanDriver: vulkanDriver,
+                                                     reinstall: reinstall, supplied: supplied) { print("  \($0)") }
             print("Made \(trial.label) (\(trial.id)). Play it with: distiller games setups play \(game.id) \(trial.id)")
         }
     }

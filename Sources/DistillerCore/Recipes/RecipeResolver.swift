@@ -6,17 +6,24 @@ public struct LocalOverrides: Codable, Equatable, Sendable {
     public var env: [String: String]?
     public var dllOverrides: [String: String]?
     public var args: [String]?
+    /// Which build of the graphics layer to use on this Mac: a version its source lists, or
+    /// `BundledGraphics.build` for the one included with the Wine build. Wins over the
+    /// recipe's pinned version and the bottle's `stay_on`; never part of a recipe.
+    public var graphicsBuild: String?
 
     enum CodingKeys: String, CodingKey {
         case graphics, env, args
         case dllOverrides = "dll_overrides"
+        case graphicsBuild = "graphics_build"
     }
 
-    public init(graphics: GraphicsBackend? = nil, env: [String: String]? = nil, dllOverrides: [String: String]? = nil, args: [String]? = nil) {
+    public init(graphics: GraphicsBackend? = nil, env: [String: String]? = nil, dllOverrides: [String: String]? = nil, args: [String]? = nil,
+                graphicsBuild: String? = nil) {
         self.graphics = graphics
         self.env = env
         self.dllOverrides = dllOverrides
         self.args = args
+        self.graphicsBuild = graphicsBuild
     }
 }
 
@@ -29,6 +36,15 @@ public struct ResolvedRecipe: Codable, Equatable, Sendable {
     /// The graphics layer's pinned version (`stack.graphics_version`), when the layer is still
     /// the recipe's own (an overlay or override that switches layers drops it).
     public var graphicsVersion: String? = nil
+    /// The Direct3D wrapper and Vulkan driver the recipe uses (`StackSpec.wrapper`,
+    /// `StackSpec.vulkanDriver`), with their pinned versions.
+    public var wrapper: String? = nil
+    public var wrapperVersion: String? = nil
+    public var vulkanDriver: String? = nil
+    public var vulkanDriverVersion: String? = nil
+    /// The build the player chose on this Mac (`LocalOverrides.graphicsBuild`): a version, or
+    /// `BundledGraphics.build`.
+    public var graphicsBuild: String? = nil
     public var sync: SyncMode
     public var windowsVersion: String
     public var retina: Bool
@@ -69,6 +85,10 @@ public enum RecipeResolver {
             appliedOverlayNotes: []
         )
         result.graphicsVersion = recipe.stack.graphicsVersion
+        result.wrapper = recipe.stack.wrapper
+        result.wrapperVersion = recipe.stack.wrapperVersion
+        result.vulkanDriver = recipe.stack.vulkanDriver
+        result.vulkanDriverVersion = recipe.stack.vulkanDriverVersion
 
         for (index, overlay) in (recipe.overlays ?? []).enumerated() where OverlayMatcher.matches(overlay.when, hardware) {
             if let stack = overlay.stack {
@@ -99,6 +119,7 @@ public enum RecipeResolver {
             result.env.merge(overrides.env ?? [:]) { _, new in new }
             result.dllOverrides.merge(overrides.dllOverrides ?? [:]) { _, new in new }
             if let args = overrides.args { result.launch?.args = args }
+            if result.graphics != .wined3d { result.graphicsBuild = overrides.graphicsBuild }
         }
         return result
     }

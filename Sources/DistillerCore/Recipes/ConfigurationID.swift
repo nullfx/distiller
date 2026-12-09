@@ -76,6 +76,11 @@ public enum ConfigurationID {
             "winetricks=\(verbs.joined(separator: ","))",
             "target=\(targetText(recipe.target))",
         ]
+        // A Direct3D wrapper and a Vulkan driver (schema 6) change the configuration; recipes
+        // without them keep their IDs.
+        for (key, tag, version) in [("wrapper", stack.wrapper, stack.wrapperVersion), ("vulkan_driver", stack.vulkanDriver, stack.vulkanDriverVersion)] {
+            if let tag, !tag.isEmpty { lines.append("\(key)=\(tag)" + (version.map { "@\($0)" } ?? "")) }
+        }
         if !uses.isEmpty { lines.append("stages=\(uses.joined(separator: ","))") }
         return lines.joined(separator: "\n") + "\n"
     }

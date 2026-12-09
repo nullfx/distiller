@@ -206,6 +206,7 @@ struct RecipeWorkshopView: View {
                 settings: $settings,
                 availableGraphics: model.availableGraphics,
                 showsArguments: !launchPath.isEmpty,
+                allowsExtras: game.launchedBy == nil && !(model.engine?.isLauncher(game) ?? false),
                 textSize: game.launchedBy == nil ? $dpi : nil
             )
         }

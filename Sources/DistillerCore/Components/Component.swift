@@ -2,12 +2,19 @@ import Foundation
 
 public enum ComponentKind: String, Codable, CaseIterable, Sendable {
     case wine, graphics, winetricks
+    /// A Direct3D wrapper: takes over a game's older graphics API (DirectDraw, Direct3D 8 or 9)
+    /// and draws with what the graphics layer takes (`ComponentSource.Apply`).
+    case wrapper
+    /// A Vulkan driver used instead of the one a Wine build ships.
+    case vulkan
 
     public var displayName: String {
         switch self {
         case .wine: return "Wine builds"
         case .graphics: return "Graphics layers"
         case .winetricks: return "Winetricks"
+        case .wrapper: return "Direct3D wrappers"
+        case .vulkan: return "Vulkan drivers"
         }
     }
 }
@@ -53,8 +60,13 @@ public struct ComponentManifest: Codable, Equatable, Sendable {
     /// `lib/wine/x86_64-windows`) and `syswow64` (32-bit, from `lib/wine/i386-windows`),
     /// because Wine won't find them as builtins otherwise. DXMT's `winemetal.dll` is one.
     public var alsoInPrefix: [String]?
+    /// Wrappers and Vulkan drivers: how they're put to use, from their source.
+    public var apply: ComponentSource.Apply?
+    /// Wrappers: what they draw with ("d3d11", "d3d12"), which the graphics layer must provide.
+    public var outputs: String?
 
     enum CodingKeys: String, CodingKey {
+        case apply, outputs
         case id, kind, version, arch, family, provides, placement, executable, env, license, source, sha256
         case displayName = "display_name"
         case dllOverrides = "dll_overrides"

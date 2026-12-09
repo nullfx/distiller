@@ -120,6 +120,12 @@ public enum CatalogueText {
         let pinned = runner.version.map { " \($0)" } ?? runner.minVersion.map { " \($0) or later" } ?? ""
         lines.append(("Wine", wineFamily(runner.family) + pinned + (runner.source.map { " (\($0))" } ?? "")))
         lines.append(("Graphics", recipe.stack.graphics.displayName + (recipe.stack.graphicsVersion.map { " \($0)" } ?? "")))
+        if let wrapper = recipe.stack.wrapper {
+            lines.append(("Older Direct3D", GameTrial.extraName(wrapper + (recipe.stack.wrapperVersion.map { "@\($0)" } ?? ""))))
+        }
+        if let driver = recipe.stack.vulkanDriver {
+            lines.append(("Vulkan driver", GameTrial.extraName(driver + (recipe.stack.vulkanDriverVersion.map { "@\($0)" } ?? ""))))
+        }
         if let target = recipe.target, !target.isEmpty { lines.append(("Built for", target.summary)) }
         if let sync = recipe.stack.sync { lines.append(("Sync", sync.rawValue)) }
         if let windows = recipe.prefix?.windows {

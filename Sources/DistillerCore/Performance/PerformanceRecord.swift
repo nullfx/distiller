@@ -94,10 +94,13 @@ public struct PerformanceRecord: Codable, Equatable, Sendable, Identifiable {
     /// "id@version" of the Wine build and graphics layer.
     public var wine: String?
     public var graphics: String?
+    /// "id@version" of the Direct3D wrapper and Vulkan driver it ran with, if any, so setups
+    /// that differ only in those are compared apart.
+    public var extras: [String]?
     public var hardwareKey: String
 
     enum CodingKeys: String, CodingKey {
-        case schema, id, title, summary, settings, display, wine, graphics
+        case schema, id, title, summary, settings, display, wine, graphics, extras
         case gameID = "game_id"
         case recipeID = "recipe_id"
         case gameSlug = "game_slug"
@@ -118,8 +121,17 @@ extension DistillerEngine {
             id: stamp, gameID: game.id, recipeID: game.recipe.id, gameSlug: game.recipe.game.slug,
             title: game.title, recordedAt: date, summary: summary, settings: settings, display: display,
             wine: stack.map { $0.wine.manifest.composedFrom?.first ?? $0.wine.id },
-            graphics: stack?.graphics?.id, hardwareKey: hardware.hardwareKey
+            graphics: stack?.graphics?.id, extras: extraIDs(for: game), hardwareKey: hardware.hardwareKey
         )
+    }
+
+    /// The wrapper and Vulkan driver `game` plays with, as "id@version" (nil when none).
+    public func extraIDs(for game: Game) -> [String]? {
+        var stack = game.recipe.stack
+        stack.graphics = resolve(game.recipe, overrides: game.overrides).graphics
+        guard stack.hasExtras, let extras = try? stackExtras(for: stack) else { return nil }
+        let ids = [extras.wrapper?.id, extras.vulkan?.id].compactMap { $0 }
+        return ids.isEmpty ? nil : ids
     }
 
     public func savePerformanceRecord(_ record: PerformanceRecord) throws -> URL {
