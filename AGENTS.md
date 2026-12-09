@@ -1,6 +1,6 @@
 # AGENTS.md: working on Distiller
 
-This file is for AI coding agents and the people who direct them. It explains what Distiller is, how the code is organised, how to build and test it, and the rules every change must follow. Human contributors should read it too; `README.md` covers using the app, `CONTRIBUTING.md` the contribution process (with the issue and pull request templates in `.github/`), `SECURITY.md` what counts as a vulnerability and how it's reported, and `CODE_OF_CONDUCT.md` how everyone is expected to behave. Keep `SECURITY.md`'s list of security promises in step with the rules below.
+This file is for AI coding agents and the people who direct them. It explains what Distiller is, how the code is organised, how to build and test it, and the rules every change must follow. Human contributors should read it too; `README.md` introduces Distiller (kept short: what it is, the download, links), the [wiki](https://github.com/nullfx/distiller/wiki) covers using the app, `CONTRIBUTING.md` the contribution process (with the issue and pull request templates in `.github/`), `SECURITY.md` what counts as a vulnerability and how it's reported, and `CODE_OF_CONDUCT.md` how everyone is expected to behave. Keep `SECURITY.md`'s list of security promises in step with the rules below.
 
 The maintainer keeps local, untracked documents in `docs/` (the design notes, and `docs/HANDOFF.md` with session notes: what was built recently, what's being verified on real hardware, open decisions). If `docs/HANDOFF.md` exists, read it at the start of a session and update it at the end. **Never commit anything in `docs/`** (it's in `.gitignore`), and never copy its private details (people's hardware, file paths on their drives, account or certificate names) into tracked files.
 
@@ -49,7 +49,7 @@ Shells that run under Rosetta (an x86_64 shell, for example one started from an 
 - **Ask before changing direction.** Design decisions (the recipe format, the security model, what is shared publicly, licensing, the submission flow) belong to the maintainers. Propose options with trade-offs; don't silently pick one.
 - **Don't run destructive or outward-facing actions on someone's machine or accounts without their explicit go-ahead**: deleting bottles or games, moving storage, signing in, pushing, opening or merging pull requests, publishing.
 - **Don't quit or relaunch the app while a community check might be running** (`pgrep -lf wine` shows Wine processes). Quitting mid-check skips its cleanup and leaves a large test bottle behind (the app offers to remove such leftovers at its next launch).
-- **Update the docs you affect**: `README.md` for user-visible behaviour, this file for new rules or architecture, and the local `docs/HANDOFF.md` (if present) for what you did.
+- **Update the docs you affect**: the wiki (a separate repository, `distiller.wiki`) and the website's docs (`site/docs/`) for user-visible behaviour, this file for new rules or architecture, and the local `docs/HANDOFF.md` (if present) for what you did. Keep `README.md` short; it only changes when what Distiller is, its requirements or its links change.
 
 ## Architecture
 
