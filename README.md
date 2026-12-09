@@ -42,4 +42,6 @@ Changes arrive as pull requests: `main` is protected, a maintainer reviews every
 
 ## License
 
-MIT. Distiller is a clean-room implementation: other game launchers, including GPL-licensed ones, informed its design, but no code was copied from them. Wine and the graphics layers are downloaded as separate components under their own licences. D3DMetal is never bundled; players import it from their own Game Porting Toolkit download.
+Distiller is licensed under the [MIT License](LICENSE).
+
+The components games run with, such as Wine and the graphics layers, are under their own licences (Wine is LGPL; some layers are GPL or LGPL). None of them is bundled with Distiller: it downloads each one from its original publisher when a game needs it. D3DMetal is never bundled or downloaded; players import it from their own Game Porting Toolkit download from Apple.
