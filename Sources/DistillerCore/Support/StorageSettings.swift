@@ -30,6 +30,16 @@ public struct StorageSettings: Codable, Equatable, Sendable {
     /// Versions the player chose as active, by component id ("wine-staging": "11.21"). A
     /// component with no choice uses its newest installed version.
     public var activeComponents: [String: String]?
+    /// Versions the player keeps installed even when no game needs them ("dxmt@0.74"):
+    /// `ComponentCleanup` never removes them.
+    public var keptComponents: [String]?
+    /// Components whose new versions the player doesn't want ("wine-staging"): update checks
+    /// skip them, so they stay on the versions installed (newer ones can still be installed by
+    /// hand from Components).
+    public var pausedComponentUpdates: [String]?
+    /// Versions the player doesn't want ("wine-staging@11.23", one that broke their games):
+    /// never offered or installed as an update, while later versions still are.
+    public var skippedComponentVersions: [String]?
     /// When Distiller last looked for component updates.
     public var lastComponentCheck: Date?
     /// How long a restore point (a bottle's copy from before it moved to a newer Wine) is kept:
@@ -57,6 +67,9 @@ public struct StorageSettings: Codable, Equatable, Sendable {
         case componentUpdates = "component_updates"
         case activeComponents = "active_components"
         case lastComponentCheck = "last_component_check"
+        case keptComponents = "kept_components"
+        case pausedComponentUpdates = "paused_component_updates"
+        case skippedComponentVersions = "skipped_component_versions"
         case restorePointDays = "restore_point_days"
         case recordPerformanceAlways = "record_performance_always"
         case askToShare = "ask_to_share"

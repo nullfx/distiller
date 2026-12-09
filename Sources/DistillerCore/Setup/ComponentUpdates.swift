@@ -82,7 +82,9 @@ extension EnvironmentSetup {
         return try engine.saveCatalogue(data)
     }
 
-    /// Looks for newer versions of every installed component that came from a source: first
+    /// Looks for newer versions of every installed component that came from a source (except
+    /// those whose updates the player paused, `ComponentStore.pausedUpdates`, and versions they
+    /// skipped, `skippedVersions`): first
     /// downloads the published sources again (if that fails, the ones from last time are used
     /// and the failure is reported), then compares the newest listed version without a problem
     /// with the newest installed. Records when it looked (`settings.json` `last_component_check`).
@@ -95,17 +97,15 @@ extension EnvironmentSetup {
             failures["Published sources"] = error.localizedDescription
         }
         let chosen = engine.components.chosenActiveVersions()
-        for source in engine.componentSources.all {
-            guard let installed = installedNewest(id: source.tag), let newest = Self.versionToInstall(of: source),
+        let paused = engine.components.pausedUpdates()
+        let skipped = engine.components.skippedVersions()
+        for source in engine.componentSources.all where !paused.contains(source.tag) {
+            var wanted = source
+            wanted.versions.removeAll { skipped.contains("\(source.tag)@\($0.version)") }
+            guard let installed = installedNewest(id: source.tag), let newest = Self.versionToInstall(of: wanted),
                   Self.isNewer(newest.version, than: installed.manifest.version) else { continue }
-            let kind: ComponentKind
-            switch source.kind {
-            case .wine: kind = .wine
-            case .graphics: kind = .graphics
-            case .winetricks: kind = .winetricks
-            }
             updates.append(ComponentUpdate(
-                id: source.tag, kind: kind, displayName: source.name, installedVersion: installed.manifest.version,
+                id: source.tag, kind: source.kind.componentKind, displayName: source.name, installedVersion: installed.manifest.version,
                 availableVersion: newest.version, source: source, version: newest, heldVersion: chosen[installed.manifest.id]
             ))
         }

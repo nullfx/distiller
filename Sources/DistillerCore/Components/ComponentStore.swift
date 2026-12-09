@@ -115,6 +115,50 @@ public final class ComponentStore: @unchecked Sendable {
         try settings.save(toSupportFolder: paths.root)
     }
 
+    // MARK: Kept versions and paused updates
+
+    /// The versions the player keeps even when no game needs them (`kept_components`).
+    public func keptVersions() -> Set<String> {
+        Set(StorageSettings.load(fromSupportFolder: paths.root).keptComponents ?? [])
+    }
+
+    /// Keeps (or stops keeping) a version, by id@version, so cleanup never removes it.
+    public func setKept(_ id: String, _ kept: Bool) throws {
+        var settings = StorageSettings.load(fromSupportFolder: paths.root)
+        var ids = Set(settings.keptComponents ?? [])
+        if kept { ids.insert(id) } else { ids.remove(id) }
+        settings.keptComponents = ids.isEmpty ? nil : ids.sorted()
+        try settings.save(toSupportFolder: paths.root)
+    }
+
+    /// The components (by id, such as wine-staging) whose new versions the player doesn't want.
+    public func pausedUpdates() -> Set<String> {
+        Set(StorageSettings.load(fromSupportFolder: paths.root).pausedComponentUpdates ?? [])
+    }
+
+    /// Stops (or resumes) offering and installing new versions of a component.
+    public func setUpdatesPaused(_ id: String, _ paused: Bool) throws {
+        var settings = StorageSettings.load(fromSupportFolder: paths.root)
+        var ids = Set(settings.pausedComponentUpdates ?? [])
+        if paused { ids.insert(id) } else { ids.remove(id) }
+        settings.pausedComponentUpdates = ids.isEmpty ? nil : ids.sorted()
+        try settings.save(toSupportFolder: paths.root)
+    }
+
+    /// The versions the player skipped (`skipped_component_versions`), by id@version.
+    public func skippedVersions() -> Set<String> {
+        Set(StorageSettings.load(fromSupportFolder: paths.root).skippedComponentVersions ?? [])
+    }
+
+    /// Skips (or stops skipping) a version, by id@version: updates pass over it.
+    public func setSkipped(_ id: String, _ skipped: Bool) throws {
+        var settings = StorageSettings.load(fromSupportFolder: paths.root)
+        var ids = Set(settings.skippedComponentVersions ?? [])
+        if skipped { ids.insert(id) } else { ids.remove(id) }
+        settings.skippedComponentVersions = ids.isEmpty ? nil : ids.sorted()
+        try settings.save(toSupportFolder: paths.root)
+    }
+
     func composed() -> [InstalledComponent] {
         let entries = (try? FileManager.default.contentsOfDirectory(
             at: paths.composedComponents, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
@@ -208,6 +252,7 @@ public final class ComponentStore: @unchecked Sendable {
 
     public func remove(_ component: InstalledComponent) throws {
         try FileManager.default.trashItem(at: component.directory, resultingItemURL: nil)
+        if keptVersions().contains(component.id) { try? setKept(component.id, false) }
     }
 
     func readManifest(in directory: URL) throws -> ComponentManifest {

@@ -217,6 +217,98 @@ final class ComponentUpdateTests: XCTestCase {
         XCTAssertEqual(EnvironmentSetup.automatic(check.updates), [])
     }
 
+    // MARK: The catalogue: kept versions, paused updates, listings
+
+    func testAKeptVersionIsNeverRemoved() throws {
+        let old = try add("dxvk-macos", "1.10.2", kind: .graphics, provides: .dxvk)
+        try add("dxvk-macos", "1.10.3", kind: .graphics, provides: .dxvk)
+        XCTAssertEqual(engine.unusedComponents().map(\.id), [old.id])
+        try engine.components.setKept(old.id, true)
+        XCTAssertEqual(engine.unusedComponents(), [], "Kept even though no game needs it")
+        XCTAssertEqual(StorageSettings.load(fromSupportFolder: engine.paths.root).keptComponents, [old.id])
+        try engine.components.setKept(old.id, false)
+        XCTAssertEqual(engine.unusedComponents().map(\.id), [old.id])
+        XCTAssertNil(StorageSettings.load(fromSupportFolder: engine.paths.root).keptComponents)
+    }
+
+    func testAPausedComponentIsntOffered() async throws {
+        try add("wine-staging", "11.20", kind: .wine, family: "winehq")
+        try add("winetricks", "20250102", kind: .winetricks)
+        try engine.components.setUpdatesPaused("wine-staging", true)
+        FakeReleases.responses = [cataloguePath: try catalogue(["wine-staging": ["11.20", "11.21"], "winetricks": ["20260125"]])]
+        let check = await EnvironmentSetup(engine: engine, session: FakeReleases.session()).checkForUpdates()
+        XCTAssertEqual(check.updates.map(\.id), ["winetricks"])
+
+        try engine.components.setUpdatesPaused("wine-staging", false)
+        let resumed = await EnvironmentSetup(engine: engine, session: FakeReleases.session()).checkForUpdates()
+        XCTAssertEqual(Set(resumed.updates.map(\.id)), ["wine-staging", "winetricks"])
+    }
+
+    func testASkippedVersionIsPassedOverButLaterOnesStillCome() async throws {
+        try add("wine-staging", "11.21", kind: .wine, family: "winehq")
+        FakeReleases.responses = [cataloguePath: try catalogue(["wine-staging": ["11.21", "11.23"]])]
+        try engine.skipVersion("wine-staging", version: "11.23")
+        let check = await EnvironmentSetup(engine: engine, session: FakeReleases.session()).checkForUpdates()
+        XCTAssertEqual(check.updates, [], "11.23 is skipped")
+        let listing = try XCTUnwrap(engine.componentListings().first { $0.id == "wine-staging" })
+        XCTAssertEqual(listing.versions.first { $0.version == "11.23" }?.isSkipped, true)
+        XCTAssertNil(listing.newerVersion)
+
+        FakeReleases.responses = [cataloguePath: try catalogue(["wine-staging": ["11.21", "11.23", "11.24"]])]
+        let later = await EnvironmentSetup(engine: engine, session: FakeReleases.session()).checkForUpdates()
+        XCTAssertEqual(later.updates.map(\.availableVersion), ["11.24"], "The next release still comes")
+    }
+
+    func testSkippingAVersionAGameStaysOnKeepsItInstalled() throws {
+        let broken = try add("wine-staging", "11.23", kind: .wine, family: "winehq")
+        try add("wine-staging", "11.21", kind: .wine, family: "winehq")
+        var bottle = bottle("wine-staging@11.21")
+        bottle.stayOn = Bottle.StayOn(wine: broken.id)
+        try FileManager.default.createDirectory(at: engine.bottles.root(of: bottle), withIntermediateDirectories: true)
+        try engine.bottles.save(bottle)
+        try engine.library.upsert(Game(id: "gw2", title: "Guild Wars 2", bottleID: bottle.id, recipe: Recipe(
+            id: "gw2", game: GameInfo(title: "Guild Wars 2", slug: "guild-wars-2"),
+            stack: StackSpec(runner: RunnerRequirement(family: "winehq"), graphics: .wined3d), launch: LaunchSpec(exe: "C:/GW2/Gw2-64.exe"))))
+        let reason = try engine.skipVersion("wine-staging", version: "11.23")
+        XCTAssertEqual(reason?.hasPrefix("Guild Wars 2 stays on it"), true)
+        XCTAssertTrue(engine.components.installed().contains { $0.id == broken.id })
+        XCTAssertTrue(engine.components.skippedVersions().contains(broken.id))
+    }
+
+    func testListingsShowEverySourceWithItsVersions() throws {
+        let installed = try add("wine-staging", "11.20", kind: .wine, family: "winehq")
+        try add("d3dmetal", "3.0", kind: .graphics, provides: .d3dmetal, source: "file:///Users/someone/GPTK.dmg")
+        _ = try engine.saveCatalogue(Data(try catalogue(["wine-staging": ["11.20", "11.21"], "wine-devel": ["11.30"]],
+                                                        problems: ["wine-devel@11.30": "Crashes at start."]).utf8))
+        try engine.components.setUpdatesPaused("wine-devel", true)
+        let listings = engine.componentListings()
+
+        let staging = try XCTUnwrap(listings.first { $0.id == "wine-staging" })
+        XCTAssertEqual(staging.origin, .community)
+        XCTAssertEqual(staging.kind, .wine)
+        XCTAssertEqual(staging.versions.map(\.version), ["11.21", "11.20"], "Newest first")
+        XCTAssertEqual(staging.versions[1].installed?.id, installed.id)
+        XCTAssertTrue(staging.versions[1].isActive)
+        XCTAssertFalse(staging.versions[0].isInstalled)
+        XCTAssertEqual(staging.newerVersion?.version, "11.21")
+        XCTAssertTrue(staging.details.contains("winehq family"))
+
+        let devel = try XCTUnwrap(listings.first { $0.id == "wine-devel" })
+        XCTAssertFalse(devel.isInstalled, "Sources nothing is installed from are listed too")
+        XCTAssertTrue(devel.updatesPaused)
+        XCTAssertEqual(devel.versions.first?.problem, "Crashes at start.")
+        XCTAssertNil(devel.newerVersion, "Nothing installed, so nothing to update")
+
+        let imported = try XCTUnwrap(listings.first { $0.id == "d3dmetal" })
+        XCTAssertEqual(imported.origin, .imported)
+        XCTAssertNil(imported.source)
+
+        // Installed components come first within their kind.
+        let wines = listings.filter { $0.kind == .wine }
+        XCTAssertEqual(wines.first?.id, "wine-staging")
+        XCTAssertLessThan(listings.firstIndex { $0.id == "wine-staging" }!, listings.firstIndex { $0.kind == .graphics }!)
+    }
+
     func testWithoutTheCatalogueTheLastOneIsUsed() async throws {
         try add("wine-staging", "11.20", kind: .wine, family: "winehq")
         let check = await EnvironmentSetup(engine: engine, session: FakeReleases.session()).checkForUpdates()
