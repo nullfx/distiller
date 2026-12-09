@@ -40,7 +40,7 @@ For the website: `node --test site/tests/*.test.mjs`, and preview with `python3 
 1. **Fork the repository and branch** from `main`. Name the branch by what it does: `fix/…`, `feature/…` or `docs/…`.
 2. **Keep it focused.** Make one change per pull request.
 3. **Add tests.** New behaviour gets tests, and a bug fix gets a test that fails without the fix. Network code is tested against in-process fakes, never live services. `swift test` and the website tests must pass.
-4. **Update the docs you affect.** That's `README.md` for anything a player would notice, `AGENTS.md` for new rules or architecture, and the website's docs for how-tos.
+4. **Update the docs you affect.** That's the [wiki](https://github.com/nullfx/distiller/wiki) and the website's docs for anything a player would notice, and `AGENTS.md` for new rules or architecture. `README.md` stays a short introduction.
 5. **Open a pull request.** Fill in the template: what changed, why, and how you checked it. If your change touches Wine, graphics layers or the file system, say what you tried on a real Mac.
 
 `main` is protected. Every pull request is reviewed and approved by a maintainer, and the **Test** workflow must pass before it can be merged. Please don't force-push a branch after review has started; add commits instead.
