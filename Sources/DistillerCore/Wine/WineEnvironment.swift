@@ -46,9 +46,11 @@ public enum WineEnvironment {
             overrides.merge(resolved.dllOverrides) { _, new in new }
             env.merge(resolved.env) { _, new in new }
         }
-        if !overrides.isEmpty {
-            env["WINEDLLOVERRIDES"] = dllOverrideString(overrides)
-        }
+        // Wine's menu builder turns Windows shortcuts and file types into Linux-style .desktop
+        // files, icons and MIME entries in the player's home folder (~/.local/share), which
+        // nothing on macOS uses. Always off; recipes can't turn it back on.
+        overrides[Self.menuBuilder] = "disabled"
+        env["WINEDLLOVERRIDES"] = dllOverrideString(overrides)
 
         // Builds that load libraries through @rpath without search paths of their own (made
         // for an app that sets this) find them here. Set last, so recipes can't change it.
@@ -70,6 +72,7 @@ public enum WineEnvironment {
     }
 
     static let libraryPathKey = "DYLD_FALLBACK_LIBRARY_PATH"
+    static let menuBuilder = "winemenubuilder.exe"
 
     /// macOS removes `DYLD_*` variables when it starts a system program such as `/bin/bash`, so
     /// Wine started from a script (winetricks) loses them. For builds that need them, scripts

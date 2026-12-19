@@ -219,7 +219,7 @@ final class WineEnvironmentTests: XCTestCase {
         XCTAssertEqual(env["WINEMSYNC"], "1")
         XCTAssertEqual(env["HOME"], "/Users/test")
         XCTAssertNil(env["DYLD_INSERT_LIBRARIES"], "Host DYLD variables must not leak into Wine")
-        XCTAssertEqual(env["WINEDLLOVERRIDES"], "d3d11=n;dxgi=n;xinput1_3=b")
+        XCTAssertEqual(env["WINEDLLOVERRIDES"], "d3d11=n;dxgi=n;winemenubuilder.exe=;xinput1_3=b", "Wine's menu builder is always off")
         XCTAssertTrue(env["PATH"]?.hasPrefix("/opt/wine/bin:") == true)
     }
 
@@ -232,6 +232,19 @@ final class WineEnvironmentTests: XCTestCase {
         resolved.env["MVK_CONFIG_LOG_LEVEL"] = "3"
         XCTAssertTrue(RecipePolicy.isAllowedEnvKey("MVK_CONFIG_LOG_LEVEL"))
         XCTAssertEqual(WineEnvironment.build(prefix: prefix, wine: makeWine(), graphics: nil, resolved: resolved, host: [:])["MVK_CONFIG_LOG_LEVEL"], "3", "A recipe can turn it back up")
+    }
+
+    /// Wine's menu builder writes .desktop files and icons into ~/.local/share, which nothing on
+    /// macOS uses: it's off for every Wine process, recipe or not, and a recipe can't turn it on.
+    func testWinesMenuBuilderIsAlwaysOff() throws {
+        let prefix = URL(fileURLWithPath: "/tmp/bottles/demo/prefix")
+        let bare = WineEnvironment.build(prefix: prefix, wine: makeWine(), graphics: nil, resolved: nil, host: [:])
+        XCTAssertEqual(bare["WINEDLLOVERRIDES"], "winemenubuilder.exe=", "New bottles, winetricks and Wine tools too")
+        var resolved = RecipeResolver.resolve(try loadFixtureRecipe("d3dmetal"), for: Macs.m3Pro)
+        resolved.dllOverrides["winemenubuilder.exe"] = "builtin"
+        let env = WineEnvironment.build(prefix: prefix, wine: makeWine(), graphics: nil, resolved: resolved, host: [:])
+        XCTAssertTrue(env["WINEDLLOVERRIDES"]?.contains("winemenubuilder.exe=;") == true || env["WINEDLLOVERRIDES"]?.hasSuffix("winemenubuilder.exe=") == true)
+        XCTAssertFalse(env["WINEDLLOVERRIDES"]?.contains("winemenubuilder.exe=b") == true)
     }
 
     func testDLLOverrideString() {
